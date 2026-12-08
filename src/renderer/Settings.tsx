@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Eye, EyeOff, Keyboard, Monitor, Sparkle, Sunrise } from 'lucide-react'
-import type { Mode, Settings as SettingsState, Theme, UpdateReply } from '../shared/contract'
+import type { Mode, Settings as SettingsState, Theme, UpdateProgress, UpdateReply } from '../shared/contract'
 import { defaultBaseUrl, defaultModel, defaultShortcut, modes } from '../shared/contract'
 import { shortcutFromKey } from '../shared/shortcut'
 import { TitleBar } from './TitleBar'
@@ -16,6 +16,7 @@ const modeOptions: Record<Mode, { label: string; detail: string }> = {
 type ModelDraft = { model: string; baseUrl: string; apiKey: string }
 type Status = { text: string; error?: boolean }
 const defaultDraft: ModelDraft = { model: defaultModel, baseUrl: defaultBaseUrl, apiKey: '' }
+const updateActions = { install: '立即更新', download: '下载安装包', release: '查看发布页' } as const
 
 export function Settings() {
   const [settings, setSettings] = useState<SettingsState>()
@@ -29,6 +30,7 @@ export function Settings() {
   const [testing, setTesting] = useState(false)
   const [changingStartup, setChangingStartup] = useState(false)
   const [uninstalling, setUninstalling] = useState(false)
+  const [uninstallError, setUninstallError] = useState('')
   const [changingMode, setChangingMode] = useState(false)
   const [changingTranslation, setChangingTranslation] = useState(false)
   const [modeError, setModeError] = useState('')
@@ -37,6 +39,8 @@ export function Settings() {
   const [openingUpdate, setOpeningUpdate] = useState(false)
   const [updateResult, setUpdateResult] = useState<UpdateReply>()
   const [updateOpenError, setUpdateOpenError] = useState('')
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress>()
+  const uninstallDialog = useRef<HTMLDialogElement>(null)
   const keyInput = useRef<HTMLInputElement>(null)
   const currentDraft = useRef(defaultDraft)
   const savedDraft = useRef(defaultDraft)
@@ -44,6 +48,9 @@ export function Settings() {
   const modelWrite = useRef(Promise.resolve(true))
   const mode = settings?.mode ?? 'normal'
   const shortcut = settings?.shortcut ?? defaultShortcut
+  const installingUpdate = openingUpdate && updateResult?.ok && updateResult.status === 'available' && updateResult.action === 'install'
+
+  useEffect(() => window.desktop.onUpdateProgress(setUpdateProgress), [])
 
   useEffect(() => {
     void window.desktop.readSettings().then((next) => {
@@ -147,12 +154,15 @@ export function Settings() {
   }
 
   async function openUpdate() {
+    if (openingUpdate) return
+    const installs = updateResult?.ok && updateResult.status === 'available' && updateResult.action === 'install'
     setOpeningUpdate(true)
     setUpdateOpenError('')
+    setUpdateProgress(undefined)
     try {
       const reply = await window.desktop.openUpdate()
       if (!reply.ok) setUpdateOpenError(reply.message)
-    } catch { setUpdateOpenError('无法打开更新链接，请重试。') }
+    } catch { setUpdateOpenError(installs ? '无法完成更新，请重试。' : '无法打开更新链接，请重试。') }
     finally { setOpeningUpdate(false) }
   }
 
@@ -206,13 +216,14 @@ export function Settings() {
   }
 
   async function uninstall() {
+    if (uninstalling) return
     setUninstalling(true)
-    setSystemStatus(undefined)
+    setUninstallError('')
     try {
       const reply = await window.desktop.uninstall()
-      if (!reply.ok) setSystemStatus({ text: reply.message, error: true })
+      if (!reply.ok) setUninstallError(reply.message)
     } catch {
-      setSystemStatus({ text: '无法启动 Screenshot AI 的卸载程序。', error: true })
+      setUninstallError('无法启动 Screenshot AI 的卸载程序。')
     } finally {
       setUninstalling(false)
     }
@@ -336,15 +347,34 @@ export function Settings() {
             {updateResult && <div className="update-status" role="status">
               {!updateResult.ok ? <span className="problem">{updateResult.message}</span>
                 : updateResult.status === 'current' ? <span>当前已是最新版本。</span>
-                  : <><span>发现新版本 v{updateResult.version}</span><button type="button" className="text-button" disabled={openingUpdate}
-                    onClick={() => void openUpdate()}>{updateResult.hasInstaller ? '下载安装包' : '查看发布页'}</button></>}
+                  : <><span>发现新版本 v{updateResult.version}</span><button type="button" className="text-button" disabled={openingUpdate || uninstalling}
+                    title={updateResult.action === 'install' ? '下载完成后会退出应用并开始安装' : undefined}
+                    onClick={() => void openUpdate()}>{updateActions[updateResult.action]}</button></>}
+            </div>}
+            {installingUpdate && <div className="update-status">
+              {updateProgress?.percent !== 100 && <progress aria-label="更新下载进度" max={100} value={updateProgress?.percent} />}
+              <span role="status">{updateProgress?.percent === 100 ? '校验通过，正在启动安装…'
+                : updateProgress?.percent !== undefined ? `正在下载 ${updateProgress.percent}%` : '正在下载…'}</span>
             </div>}
             {updateOpenError && <p className="update-status problem" role="alert">{updateOpenError}</p>}
           </div>
-          <div className="setting-row"><span>卸载应用</span><button type="button" className="text-button danger" disabled={uninstalling} title="启动 Screenshot AI 的卸载程序" onClick={() => void uninstall()}>卸载</button></div>
+          <div className="setting-row"><span>卸载应用</span><button type="button" className="text-button danger" disabled={uninstalling || openingUpdate}
+            onClick={() => { setUninstallError(''); uninstallDialog.current?.showModal() }}>卸载</button></div>
           {systemStatus && <p className="setting-note problem" role="alert">{systemStatus.text}</p>}
         </section>
       </div>
     </main>
+    <dialog ref={uninstallDialog} className="confirmation uninstall-confirmation" aria-labelledby="uninstall-title"
+      aria-describedby="uninstall-description" onCancel={(event) => { if (uninstalling) event.preventDefault() }}>
+      <h2 id="uninstall-title">卸载 Screenshot AI？</h2>
+      <p id="uninstall-description">应用将退出，并打开卸载进度窗口。</p>
+      {uninstallError && <p className="problem" role="alert">{uninstallError}</p>}
+      <div className="confirmation-actions">
+        <button type="button" className="secondary-button" autoFocus disabled={uninstalling} onClick={() => uninstallDialog.current?.close()}>取消</button>
+        <button type="button" className="confirmation-danger" disabled={uninstalling} onClick={() => void uninstall()}>
+          {uninstalling ? '正在启动…' : '卸载应用'}
+        </button>
+      </div>
+    </dialog>
   </div>
 }

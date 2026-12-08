@@ -18,45 +18,47 @@ async function run() {
 
   try {
     await writeFile(entry, `
-      const { app, dialog } = require('electron')
+      const { app } = require('electron')
       app.setPath('userData', ${JSON.stringify(fixture)})
       app.setAppPath(${JSON.stringify(appRoot)})
       Object.defineProperty(app, 'isPackaged', { value: true })
       Object.defineProperty(process, 'execPath', { value: ${JSON.stringify(join(fixture, 'Screenshot AI.exe'))} })
-      globalThis.confirmUninstall = false
-      globalThis.confirmationCount = 0
-      dialog.showMessageBox = async () => {
-        globalThis.confirmationCount++
-        return { response: globalThis.confirmUninstall ? 1 : 0 }
-      }
       require(${JSON.stringify(join(appRoot, 'out', 'main', 'index.js'))})
     `)
     application = await electron.launch({ executablePath: require('electron'), args: [entry] })
-    let settings
-    for (let attempt = 0; attempt < 200 && !settings; attempt++) {
-      settings = application.windows().find((page) => page.url().endsWith('#settings'))
-      if (!settings) await new Promise((ready) => setTimeout(ready, 50))
+    let chat
+    for (let attempt = 0; attempt < 200 && !chat; attempt++) {
+      chat = application.windows().find((page) => page.url().endsWith('#chat'))
+      if (!chat) await new Promise((ready) => setTimeout(ready, 50))
     }
-    assert.ok(settings, 'Settings window is available')
+    assert.ok(chat, 'Q&A window is available')
+    const settingsOpened = application.waitForEvent('window', { predicate: (page) => page.url().endsWith('#settings'), timeout: 12_000 })
+    await chat.getByRole('button', { name: '打开设置', exact: true }).click()
+    const settings = await settingsOpened
     const action = settings.getByRole('button', { name: '卸载', exact: true })
+    const confirmation = settings.getByRole('dialog', { name: '卸载 Screenshot AI？' })
+    const confirm = confirmation.getByRole('button', { name: '卸载应用', exact: true })
+    const cancel = confirmation.getByRole('button', { name: '取消', exact: true })
 
     await action.click()
+    await confirmation.waitFor()
+    await confirm.click()
     await settings.getByText('当前运行目录没有安装包的卸载程序。请从 Windows 安装的 Screenshot AI 打开此功能。', { exact: true }).waitFor()
-    assert.equal(await application.evaluate(() => globalThis.confirmationCount), 0)
+    await cancel.click()
 
     await writeFile(uninstaller, 'This fixture cannot be executed.')
     await action.click()
-    const confirmationCount = await application.evaluate(async () => {
-      for (let attempt = 0; attempt < 80 && globalThis.confirmationCount === 0; attempt++) {
-        await new Promise((ready) => setTimeout(ready, 50))
-      }
-      return globalThis.confirmationCount
-    })
-    assert.equal(confirmationCount, 1)
+    await confirmation.waitFor()
+    assert.equal(await cancel.evaluate((button) => button === document.activeElement), true)
+    await settings.keyboard.press('Escape')
+    await confirmation.waitFor({ state: 'hidden' })
+    await action.click()
+    await cancel.click()
+    await confirmation.waitFor({ state: 'hidden' })
     assert.equal(settings.isClosed(), false)
 
-    await application.evaluate(() => { globalThis.confirmUninstall = true })
     await action.click()
+    await confirm.click()
     await settings.getByText('无法启动 Screenshot AI 的卸载程序。', { exact: true }).waitFor()
     assert.equal(settings.isClosed(), false)
 
@@ -69,7 +71,7 @@ async function run() {
     await promisify(execFile)(compiler, ['/nologo', '/target:winexe', `/out:${uninstaller}`, source], { windowsHide: true })
     const closed = application.waitForEvent('close', { timeout: 8000 })
     void closed.catch(() => {})
-    await action.click().catch((error) => { if (!settings.isClosed()) throw error })
+    await confirm.click().catch((error) => { if (!settings.isClosed()) throw error })
     await closed
     application = undefined
 

@@ -97,16 +97,16 @@ export function ChatHistory({ active, updatedAt, close }: { active?: string; upd
         </section>)}
       </div>
     </section>
-    <dialog ref={confirmation} className="history-confirmation" aria-labelledby="history-confirmation-title"
+    <dialog ref={confirmation} className="confirmation" aria-labelledby="history-confirmation-title"
       aria-describedby="history-confirmation-description" onClose={() => { if (!confirmation.current?.open) setDeleteId(undefined) }}
       onCancel={(event) => { if (busy) event.preventDefault() }}>
       <h2 id="history-confirmation-title">删除这条对话？</h2>
       <p id="history-confirmation-description">这条对话及其附件将从本机删除。</p>
       {deleteError && <p className="problem" role="alert">{deleteError}</p>}
-      <div className="history-confirmation-actions">
+      <div className="confirmation-actions">
         <button ref={cancelButton} type="button" className="secondary-button" disabled={busy}
           onClick={() => confirmation.current?.close()}>取消</button>
-        <button type="button" className="history-confirmation-delete" disabled={busy}
+        <button type="button" className="confirmation-danger" disabled={busy}
           onClick={() => void remove()}>{busy ? '删除中…' : '删除对话'}</button>
       </div>
     </dialog>

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, RefObject } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import { Clock3, ImagePlus, Pencil, RotateCcw, Scan, SendHorizontal, Sparkle, Square, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -76,8 +76,8 @@ export function Chat() {
     } catch { setError('无法新建对话。') }
   }
 
-  function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.nativeEvent.isComposing || event.defaultPrevented || document.querySelector('dialog[open]')) return
+  const handleKeys = useEffectEvent((event: KeyboardEvent) => {
+    if (event.isComposing || event.defaultPrevented || document.querySelector('dialog[open]')) return
     if (event.key === 'Escape') {
       if (event.keyCode === 229) return
       if (historyOpen) closeHistory()
@@ -96,9 +96,15 @@ export function Chat() {
       focusAfterHistory.current = true
       setHistoryOpen(false)
     } else input.current.focus()
-  }
+  })
 
-  return <div className={`app-window chat-view${info?.source ? ' translation-view' : ''}`} onKeyDown={handleKeys}>
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => handleKeys(event)
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  return <div className={`app-window chat-view${info?.source ? ' translation-view' : ''}`}>
     <TitleBar chat />
     <nav className="chat-toolbar" aria-label="对话工具">
       <button type="button" onClick={() => void newChat()} disabled={!info}><Pencil size={17} /> 新对话</button>

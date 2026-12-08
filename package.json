@@ -1,6 +1,6 @@
 {
   "name": "screenshot-ai",
-  "version": "2.0.2",
+  "version": "2.0.4",
   "private": true,
   "description": "A Windows screen capture and AI study assistant",
   "main": "out/main/index.js",

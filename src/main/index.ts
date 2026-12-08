@@ -1,9 +1,9 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray } from 'electron'
 import type { Display, NativeImage, Point, WebContents } from 'electron'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { lstatSync } from 'node:fs'
-import { join, parse } from 'node:path'
+import { dirname, join, parse } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { channels, languages, modes, studyQuestion, themes } from '../shared/contract'
 import type { ChatInfo, Conversation, Language, Mode, ModeReply, ModelSettingsReply, ModelSettingsUpdate, PendingTurn, Rect, Reply, Screenshot, Selection, Settings, ShortcutReply, Theme, Turn, UpdateReply, WindowAction } from '../shared/contract'
@@ -15,7 +15,7 @@ import { getApiKey, normalizeBaseUrl, readSettings, writeSettings } from './sett
 import type { SavedSettings } from './settings'
 import { watchSelections } from './selection'
 import type { SelectionResult } from './selection'
-import { checkLatestRelease } from './updates'
+import { checkLatestRelease, cleanUpdateCache, discardInstaller, downloadInstaller } from './updates'
 import type { AvailableUpdate } from './updates'
 
 type Overlay = { window: BrowserWindow; mounted: boolean }
@@ -45,6 +45,7 @@ const translationView: ChatView = { chat: newConversation() }
 const chatViews = [captureView, translationView]
 let settingsReturn: ChatView | undefined
 let update: AvailableUpdate | undefined
+let updatePending = false
 let requestId = 0
 let runningMode = false
 let stopSelectionWatch: (() => void) | undefined
@@ -296,6 +297,10 @@ function switchChat(view: ChatView, next: Chat): void {
   view.chat.request?.abort()
   view.chat = next
   publishChat(view)
+}
+
+function openDefaultChat(): void {
+  if (!capture && !runningMode) openChat(captureView)
 }
 
 function openChat(view: ChatView, bounds?: Rect, move = false): void {
@@ -613,7 +618,7 @@ async function testModel(): Promise<Reply> {
 function updateTrayMenu(): void {
   tray.setToolTip(`Screenshot AI${registeredShortcut ? ` (${registeredShortcut})` : ''}`)
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '打开对话', click: () => { if (!capture && !runningMode) openChat(captureView) } },
+    { label: '打开对话', click: openDefaultChat },
     { label: '框选截图提问', click: () => { if (!runningMode) void beginCapture() } },
     { label: '设置', click: openSettings },
     { type: 'separator' },
@@ -621,29 +626,59 @@ function updateTrayMenu(): void {
   ]))
 }
 
-async function uninstallApp(window: BrowserWindow): Promise<Reply> {
+function installedUninstaller(): string | undefined {
+  if (!app.isPackaged || process.platform !== 'win32') return
+  const executable = parse(process.execPath)
+  const path = join(executable.dir, `Uninstall ${executable.name}.exe`)
+  if (lstatSync(path, { throwIfNoEntry: false })?.isFile()) return path
+}
+
+async function runInstaller(path: string, args: string[]): Promise<void> {
+  const child = spawn(path, args, { cwd: dirname(path), detached: true, stdio: 'ignore' })
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject)
+    child.once('spawn', resolve)
+  })
+  child.unref()
+}
+
+function updatesCache(): string {
+  return join(app.getPath('userData'), 'updates')
+}
+
+async function openUpdate(sender: WebContents, available: AvailableUpdate): Promise<Reply> {
+  if (!available.installer || !installedUninstaller() || process.arch !== 'x64') {
+    try {
+      await shell.openExternal(available.installer?.url ?? available.page)
+      return { ok: true }
+    } catch {
+      return { ok: false, message: '无法打开更新链接，请重试。' }
+    }
+  }
+  let path: string | undefined
+  try {
+    path = await downloadInstaller(available.installer, updatesCache(), (percent) => {
+      if (!sender.isDestroyed()) sender.send(channels.updateProgress, { percent })
+    })
+    await runInstaller(path, ['--updated'])
+    app.quit()
+    return { ok: true }
+  } catch {
+    if (path) await discardInstaller(path, dirname(path))
+    return { ok: false, message: path ? '无法启动更新安装程序，请重试。' : '无法完成更新下载或校验，请重试。' }
+  }
+}
+
+async function uninstallApp(): Promise<Reply> {
   const unavailable = { ok: false, message: '当前运行目录没有安装包的卸载程序。请从 Windows 安装的 Screenshot AI 打开此功能。' } as const
-  if (!app.isPackaged || process.platform !== 'win32') return unavailable
   if (uninstallPending) return { ok: false, message: '正在处理卸载请求。' }
+  if (updatePending) return { ok: false, message: '正在更新应用，请稍后再试。' }
   uninstallPending = true
   try {
-    const executable = parse(process.execPath)
-    const uninstaller = join(executable.dir, `Uninstall ${executable.name}.exe`)
-    if (!lstatSync(uninstaller, { throwIfNoEntry: false })?.isFile()) return unavailable
-
-    const { response } = await dialog.showMessageBox(window, {
-      type: 'warning', title: '卸载 Screenshot AI', message: '确定卸载 Screenshot AI 吗？',
-      detail: '应用将退出，并打开卸载进度窗口。', buttons: ['取消', '卸载'], defaultId: 0, cancelId: 0,
-    })
-    if (response !== 1) return { ok: true }
-
+    const uninstaller = installedUninstaller()
+    if (!uninstaller) return unavailable
     // Skip the welcome page after confirmation while keeping the NSIS progress page visible.
-    const child = spawn(uninstaller, ['/APPUNINSTALLCONFIRMED'], { cwd: executable.dir, detached: true, stdio: 'ignore' })
-    await new Promise<void>((resolve, reject) => {
-      child.once('error', reject)
-      child.once('spawn', resolve)
-    })
-    child.unref()
+    await runInstaller(uninstaller, ['/APPUNINSTALLCONFIRMED'])
     app.quit()
     return { ok: true }
   } catch {
@@ -670,22 +705,29 @@ function registerIpc(): void {
   ipcMain.handle(channels.setShortcut, ({ sender }, shortcut: string) => fromSettings(sender) ? setShortcut(shortcut) : denied)
   ipcMain.handle(channels.checkUpdate, async ({ sender }): Promise<UpdateReply> => {
     if (!fromSettings(sender)) return denied
-    update = undefined
+    if (updatePending || uninstallPending) return { ok: false, message: '正在处理安装程序，请稍后再试。' }
+    updatePending = true
     try {
       update = await checkLatestRelease(app.getVersion())
-      return update ? { ok: true, status: 'available', version: update.version, hasInstaller: !!update.installer }
-        : { ok: true, status: 'current' }
+      if (!update) return { ok: true, status: 'current' }
+      const canInstall = installedUninstaller() && process.arch === 'x64'
+      const action = !update.installer ? 'release' : canInstall ? 'install' : 'download'
+      return { ok: true, status: 'available', version: update.version, action }
     } catch {
+      update = undefined
       return { ok: false, message: '无法检查更新，请检查网络后重试。' }
+    } finally {
+      updatePending = false
     }
   })
   ipcMain.handle(channels.openUpdate, async ({ sender }): Promise<Reply> => {
     if (!fromSettings(sender) || !update) return denied
+    if (updatePending || uninstallPending) return { ok: false, message: '正在处理安装程序，请稍后再试。' }
+    updatePending = true
     try {
-      await shell.openExternal(update.installer ?? update.page)
-      return { ok: true }
-    } catch {
-      return { ok: false, message: '无法打开更新链接，请重试。' }
+      return await openUpdate(sender, update)
+    } finally {
+      updatePending = false
     }
   })
   ipcMain.on(channels.captureMounted, ({ sender }) => {
@@ -822,16 +864,13 @@ function registerIpc(): void {
     }
     return { ok: false, message: '请在 Windows 的启动应用设置中检查 Screenshot AI。' }
   })
-  ipcMain.handle(channels.uninstall, ({ sender }) => {
-    const window = settingsWindow
-    return window && window.webContents === sender ? uninstallApp(window) : denied
-  })
+  ipcMain.handle(channels.uninstall, ({ sender }) => fromSettings(sender) ? uninstallApp() : denied)
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => { void app.whenReady().then(openSettings) })
+  app.on('second-instance', () => { void app.whenReady().then(openDefaultChat) })
   app.on('window-all-closed', () => {})
   app.on('will-quit', () => { globalShortcut.unregisterAll(); stopSelectionWatch?.() })
   void app.whenReady().then(() => {
@@ -840,12 +879,13 @@ if (!app.requestSingleInstanceLock()) {
     tray = new Tray(icon.resize({ width: 32, height: 32 }))
     tray.on('double-click', openSettings)
     saved = readSettings()
+    void cleanUpdateCache(updatesCache(), app.getVersion())
     nativeTheme.themeSource = 'light'
     registerIpc()
     if (globalShortcut.register(saved.shortcut, () => void runShortcut())) registeredShortcut = saved.shortcut
     else notify('截图快捷键未注册，可在设置中更换。')
     updateTrayMenu()
-    if (!getApiKey(saved)) openSettings()
+    openDefaultChat()
     updateSelectionWatch()
     refreshOverlayWindows()
     screen.on('display-added', refreshOverlayWindows)

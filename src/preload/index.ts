@@ -42,6 +42,7 @@ const api: DesktopApi = {
   setStartAtLogin: (enabled) => ipcRenderer.invoke(channels.startAtLogin, enabled),
   checkUpdate: () => ipcRenderer.invoke(channels.checkUpdate),
   openUpdate: () => ipcRenderer.invoke(channels.openUpdate),
+  onUpdateProgress: (listener) => subscribe(channels.updateProgress, listener),
   uninstall: () => ipcRenderer.invoke(channels.uninstall),
   onChat: (listener) => subscribe(channels.chatChanged, listener),
   onAnswer: (listener) => subscribe(channels.answer, listener),

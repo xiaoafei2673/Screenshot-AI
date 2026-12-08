@@ -12,8 +12,8 @@ const initialTheme = new URLSearchParams(location.search).get('theme') as Theme 
 document.documentElement.dataset.theme = initialTheme && themes.includes(initialTheme) ? initialTheme : defaultTheme
 window.desktop.onSettings(({ theme }) => { document.documentElement.dataset.theme = theme })
 const component = view === 'capture' ? import('./Capture').then(({ Capture }) => Capture)
-  : view === 'chat' ? import('./Chat').then(({ Chat }) => Chat)
+  : view === 'settings' ? import('./Settings').then(({ Settings }) => Settings)
   : view === 'selection' ? Promise.resolve(() => <button type="button" className="selection-action" onClick={() => window.desktop.activateTranslation()}>翻译</button>)
-  : import('./Settings').then(({ Settings }) => Settings)
+  : import('./Chat').then(({ Chat }) => Chat)
 
 void component.then((View) => createRoot(document.getElementById('root')!).render(<View />))

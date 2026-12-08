@@ -107,13 +107,22 @@ async function run() {
       require(${JSON.stringify(join(appRoot, 'out', 'main', 'index.js'))})
     `)
     application = await electron.launch({ executablePath: require('electron'), args: [entry], timeout: 20_000 })
-    let settings
-    for (let attempt = 0; attempt < 200 && !settings; attempt++) {
-      settings = application.windows().find((page) => page.url().endsWith('#settings'))
-      if (!settings) await new Promise((ready) => setTimeout(ready, 50))
+    let chat
+    for (let attempt = 0; attempt < 200 && !chat; attempt++) {
+      chat = application.windows().find((page) => page.url().endsWith('#chat'))
+      if (!chat) await new Promise((ready) => setTimeout(ready, 50))
     }
-    assert.ok(settings, 'Settings window is available')
+    assert.ok(chat, 'A profile without an API key opens the Q&A window on startup')
+    await chat.getByRole('button', { name: '截图提问', exact: true }).waitFor()
+    await chat.getByRole('button', { name: '配置 API Key 后即可使用' }).waitFor()
+    assert.equal(application.windows().some((page) => page.url().endsWith('#settings')), false)
+    const settingsButton = chat.getByRole('button', { name: '打开设置', exact: true })
+    assert.equal(await settingsButton.locator('svg.lucide-settings').count(), 1)
+    const settingsOpened = application.waitForEvent('window', { predicate: (page) => page.url().endsWith('#settings'), timeout: 12_000 })
+    await settingsButton.click()
+    const settings = await settingsOpened
     await settings.getByRole('heading', { name: '设置' }).waitFor()
+    console.log('PASS startup opens Q&A without credentials, and the settings gear opens settings')
     const translationSwitch = settings.getByRole('switch', { name: '划词翻译' })
     await settings.getByRole('button', { name: '截图提问', exact: true }).waitFor()
     assert.equal(await translationSwitch.getAttribute('aria-checked'), 'true')
@@ -181,7 +190,8 @@ async function run() {
         const version = globalThis.latestTag.slice(1)
         const name = `Screenshot-AI-${version}-x64-Setup.exe`
         return Response.json({ tag_name: globalThis.latestTag,
-          assets: [{ name, browser_download_url: `https://github.com/xiaoafei2673/Screenshot-AI/releases/download/${globalThis.latestTag}/${name}` }] })
+          assets: [{ name, digest: `sha256:${'1'.repeat(64)}`, size: 1024,
+            browser_download_url: `https://github.com/xiaoafei2673/Screenshot-AI/releases/download/${globalThis.latestTag}/${name}` }] })
       }
       shell.openExternal = async (url) => { globalThis.openedUpdate = url }
     })
@@ -287,12 +297,10 @@ async function run() {
       viewportWidth: window.innerWidth,
       viewportHeight: window.innerHeight,
     }))
-    const floatOpened = application.waitForEvent('window', { timeout: 12_000 })
     await overlay.mouse.move(140, 150)
     await overlay.mouse.down()
     await overlay.mouse.move(360, 270, { steps: 5 })
     await overlay.mouse.up()
-    const chat = await floatOpened
     const expectedWidth = Math.ceil(360 * size.width / size.viewportWidth) - Math.floor(140 * size.width / size.viewportWidth)
     const expectedHeight = Math.ceil(270 * size.height / size.viewportHeight) - Math.floor(150 * size.height / size.viewportHeight)
     await chat.getByRole('button', { name: '查看截图' }).click()
@@ -381,6 +389,15 @@ async function run() {
     assert.equal(await chat.locator('.turn').count(), 0)
 
     const emptyCapture = chat.getByRole('button', { name: '截图提问', exact: true })
+    assert.equal(await chat.locator('kbd.composer-shortcut').textContent(), '/')
+    await input.fill('定位时保留草稿')
+    await input.blur()
+    assert.equal(await chat.evaluate(() => document.activeElement === document.body), true)
+    await chat.keyboard.press('/')
+    assert.equal(await input.evaluate((element) => element === document.activeElement), true)
+    assert.equal(await input.inputValue(), '定位时保留草稿')
+    await input.fill('')
+
     await emptyCapture.focus()
     await chat.keyboard.press('Control+l')
     assert.equal(await emptyCapture.evaluate((element) => element === document.activeElement), true)
@@ -408,7 +425,7 @@ async function run() {
     await shortcutSearch.waitFor({ state: 'detached' })
     assert.equal(await input.evaluate((element) => element === document.activeElement), true)
     assert.equal(await input.inputValue(), '/')
-    console.log('PASS Slash and Chinese punctuation on the same key focus the composer outside editable fields')
+    console.log('PASS Slash with page focus reaches the composer and preserves draft and editable-field punctuation')
 
     await chat.getByRole('button', { name: '历史对话', exact: true }).click()
     await shortcutSearch.waitFor({ state: 'visible' })
@@ -681,13 +698,12 @@ async function run() {
 
     await application.close()
     application = await electron.launch({ executablePath: require('electron'), args: [entry], timeout: 20_000 })
-    await application.evaluate(() => globalThis.openChatFromTray())
     let afterRestart
     for (let attempt = 0; attempt < 180 && !afterRestart; attempt++) {
       afterRestart = application.windows().find((win) => win.url().endsWith('#chat'))
       if (!afterRestart) await new Promise((ready) => setTimeout(ready, 50))
     }
-    assert.ok(afterRestart, 'The tray opens the conversation window after restart')
+    assert.ok(afterRestart, 'Q&A opens on startup with saved credentials')
     assert.equal(await afterRestart.locator('html').getAttribute('data-theme'), 'cloud')
     await afterRestart.getByRole('button', { name: '历史对话', exact: true }).click()
     await afterRestart.locator('.history-item').filter({ hasText: '单独的问题' }).waitFor()

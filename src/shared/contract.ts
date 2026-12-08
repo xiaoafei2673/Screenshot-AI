@@ -23,7 +23,8 @@ export type WindowAction = 'minimize' | 'maximize' | 'hide' | 'close'
 export type Reply = { ok: true } | { ok: false; message: string }
 export type UpdateReply = Extract<Reply, { ok: false }> |
   { ok: true; status: 'current' } |
-  { ok: true; status: 'available'; version: string; hasInstaller: boolean }
+  { ok: true; status: 'available'; version: string; action: 'install' | 'download' | 'release' }
+export type UpdateProgress = { percent?: number }
 export type ModeReply = ({ ok: true } & Pick<Settings, 'mode' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ShortcutReply = ({ ok: true } & Pick<Settings, 'shortcut' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ModelSettingsReply = ({ ok: true } & Pick<Settings, 'model' | 'baseUrl' | 'hasApiKey'>) | Extract<Reply, { ok: false }>
@@ -70,6 +71,7 @@ export interface DesktopApi {
   setStartAtLogin(enabled: boolean): Promise<Reply>
   checkUpdate(): Promise<UpdateReply>
   openUpdate(): Promise<Reply>
+  onUpdateProgress(listener: (progress: UpdateProgress) => void): () => void
   uninstall(): Promise<Reply>
   onChat(listener: (info: ChatInfo) => void): () => void
   onAnswer(listener: (delta: AnswerDelta) => void): () => void
@@ -80,6 +82,7 @@ export const channels = {
   readSettings: 'settings:read', saveModelSettings: 'settings:model', testModel: 'settings:test-model',
   setMode: 'settings:mode', setTheme: 'settings:theme', setShortcut: 'settings:shortcut', settingsChanged: 'settings:changed',
   setTranslationEnabled: 'settings:translation', checkUpdate: 'settings:check-update', openUpdate: 'settings:open-update',
+  updateProgress: 'settings:update-progress',
   captureFrame: 'capture:frame', captureMounted: 'capture:mounted', captureReady: 'capture:ready',
   cancelCapture: 'capture:cancel', finishSelection: 'capture:finish',
   readChat: 'chat:read', newChat: 'chat:new', listHistory: 'chat:history', openHistory: 'chat:open-history',
