@@ -395,7 +395,7 @@ async function run() {
     assert.equal(await chat.locator('.turn').count(), 0)
     console.log('PASS deleting the active conversation requires confirmation and opens a blank chat')
 
-    await cropAgain(() => chat.getByRole('button', { name: '截图提问', exact: true }).click())
+    await cropAgain(() => chat.getByRole('button', { name: '添加截图', exact: true }).click())
     await input.fill('单独的问题')
     await input.press('Enter')
     await chat.locator('pre code').first().waitFor()

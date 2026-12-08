@@ -104,8 +104,8 @@ export function Chat() {
       <button type="button" onClick={() => void newChat()} disabled={!info}><Pencil size={17} /> 新对话</button>
       <span className="chat-toolbar-divider" aria-hidden="true" />
       <button ref={historyButton} type="button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}><Clock3 size={18} /> 历史对话</button>
-      {!!(info && (info.turns.length || info.queued.length || info.pending)) && <button type="button" className="chat-capture-button" onClick={() => window.desktop.captureInChat()}
-        title="添加截图" aria-label="添加截图"><ImagePlus size={19} /></button>}
+      <button type="button" className="chat-capture-button" disabled={!info} onClick={() => window.desktop.captureInChat()}
+        title="添加截图" aria-label="添加截图"><ImagePlus size={19} /></button>
     </nav>
     <div className="chat-body">
       {error && <p className="chat-error problem" role="alert">{error}</p>}
