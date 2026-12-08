@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { defaultQuestion, studyQuestion } from '../shared/contract'
 import type { Conversation, HistoryEntry } from '../shared/contract'
@@ -8,6 +8,11 @@ const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 
 function historyDirectory(): string {
   return join(app.getPath('userData'), 'history')
+}
+
+function conversationPath(id: string): string {
+  if (typeof id !== 'string' || !idPattern.test(id)) throw new Error('Invalid conversation ID')
+  return join(historyDirectory(), `${id}.jsonl`)
 }
 
 function titleFor({ source, turns }: Conversation): string {
@@ -20,18 +25,31 @@ function titleFor({ source, turns }: Conversation): string {
 export function saveConversation(conversation: Conversation): void {
   const directory = historyDirectory()
   mkdirSync(directory, { recursive: true })
-  const path = join(directory, `${conversation.id}.jsonl`)
+  const path = conversationPath(conversation.id)
   const summary: HistoryEntry = { id: conversation.id, updatedAt: conversation.updatedAt, title: titleFor(conversation) }
   writeFileSync(`${path}.tmp`, `${JSON.stringify(summary)}\n${JSON.stringify(conversation)}\n`, 'utf8')
   renameSync(`${path}.tmp`, path)
 }
 
 export function readConversation(id: string): Conversation {
-  if (typeof id !== 'string' || !idPattern.test(id)) throw new Error('Invalid conversation ID')
-  const data = readFileSync(join(historyDirectory(), `${id}.jsonl`), 'utf8')
+  const data = readFileSync(conversationPath(id), 'utf8')
   const conversation = JSON.parse(data.slice(data.indexOf('\n') + 1)) as Conversation
   if (conversation.id !== id || !Array.isArray(conversation.turns) || !conversation.turns.length) throw new Error('Invalid conversation')
   return conversation
+}
+
+export function deleteConversation(id: string): void {
+  const path = conversationPath(id)
+  unlinkIfPresent(`${path}.tmp`)
+  unlinkIfPresent(path)
+}
+
+function unlinkIfPresent(path: string): void {
+  try {
+    unlinkSync(path)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
 }
 
 export function listConversations(): HistoryEntry[] {

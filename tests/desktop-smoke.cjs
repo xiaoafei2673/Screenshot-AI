@@ -307,21 +307,107 @@ async function run() {
 
     await chat.getByRole('button', { name: '新对话' }).click()
     await chat.getByRole('button', { name: '截图提问', exact: true }).waitFor()
-    assert.ok(await input.isDisabled())
+    assert.ok(await input.isEnabled())
     assert.equal(await chat.locator('.turn').count(), 0)
+
+    const emptyCapture = chat.getByRole('button', { name: '截图提问', exact: true })
+    await emptyCapture.focus()
+    await chat.keyboard.press('Control+l')
+    assert.equal(await emptyCapture.evaluate((element) => element === document.activeElement), true)
+    await emptyCapture.dispatchEvent('keydown', { key: '、', code: 'Slash', bubbles: true, cancelable: true })
+    assert.equal(await input.evaluate((element) => element === document.activeElement), true)
+    await emptyCapture.focus()
+    await emptyCapture.dispatchEvent('keydown', { key: 'Process', code: 'Slash', keyCode: 229, bubbles: true, cancelable: true })
+    assert.equal(await input.evaluate((element) => element === document.activeElement), true)
+    await emptyCapture.focus()
+    await chat.keyboard.press('/')
+    assert.equal(await input.evaluate((element) => element === document.activeElement), true)
+    assert.equal(await input.inputValue(), '')
+    await chat.keyboard.press('/')
+    assert.equal(await input.inputValue(), '/')
+    const consumedChinesePunctuation = await input.evaluate((element) => !element.dispatchEvent(new KeyboardEvent('keydown', {
+      key: '、', code: 'Slash', bubbles: true, cancelable: true,
+    })))
+    assert.equal(consumedChinesePunctuation, false)
+    await chat.getByRole('button', { name: '历史对话', exact: true }).click()
+    const shortcutSearch = chat.getByRole('textbox', { name: '搜索对话' })
+    await shortcutSearch.press('/')
+    assert.equal(await shortcutSearch.inputValue(), '/')
+    await chat.getByRole('button', { name: '关闭历史对话' }).focus()
+    await chat.keyboard.press('/')
+    await shortcutSearch.waitFor({ state: 'detached' })
+    assert.equal(await input.evaluate((element) => element === document.activeElement), true)
+    assert.equal(await input.inputValue(), '/')
+    console.log('PASS Slash and Chinese punctuation on the same key focus the composer outside editable fields')
+
+    await chat.getByRole('button', { name: '历史对话', exact: true }).click()
+    await shortcutSearch.waitFor({ state: 'visible' })
+    await chat.keyboard.press('Escape')
+    await shortcutSearch.waitFor({ state: 'detached' })
+    const nativeChat = await application.browserWindow(chat)
+    assert.equal(await nativeChat.evaluate((window) => window.isVisible()), true)
+    await input.press('Escape')
+    assert.equal(await nativeChat.evaluate(async (window) => {
+      for (let attempt = 0; window.isVisible() && attempt < 60; attempt++) {
+        await new Promise((ready) => setTimeout(ready, 50))
+      }
+      return window.isVisible()
+    }), false)
+    assert.equal(chat.isClosed(), false)
+    await application.evaluate(() => globalThis.openChatFromTray())
+    assert.equal(await input.inputValue(), '/')
+    console.log('PASS Escape closes history first, then hides the window without losing the draft')
+
+    await input.fill('不用截图的第一问')
+    await chat.getByRole('button', { name: '发送问题' }).click()
+    await chat.locator('.assistant-answer pre code').waitFor()
+    await chat.getByRole('button', { name: '停止生成' }).waitFor({ state: 'hidden' })
+    assert.deepEqual(await application.evaluate(() => globalThis.smokeRequests[5].input), [
+      { role: 'user', content: '不用截图的第一问' },
+    ])
+    assert.equal(await chat.getByRole('button', { name: '查看截图' }).count(), 0)
+    console.log('PASS new conversations accept text without taking a screenshot')
+
+    await application.evaluate(({ dialog }) => {
+      globalThis.historyDeleteConfirmed = false
+      globalThis.historyDeletePrompts = 0
+      dialog.showMessageBox = async (_window, options) => {
+        if (options.title !== '删除对话' || options.defaultId !== 0 || options.cancelId !== 0) throw new Error('Unexpected deletion dialog')
+        globalThis.historyDeletePrompts++
+        return { response: globalThis.historyDeleteConfirmed ? 1 : 0 }
+      }
+    })
+    await chat.getByRole('button', { name: '历史对话', exact: true }).click()
+    const removeTextChat = chat.getByRole('button', { name: '删除对话「不用截图的第一问」' })
+    await removeTextChat.click()
+    assert.equal(await application.evaluate(async () => {
+      for (let attempt = 0; !globalThis.historyDeletePrompts && attempt < 60; attempt++) {
+        await new Promise((ready) => setTimeout(ready, 50))
+      }
+      return globalThis.historyDeletePrompts
+    }), 1)
+    await removeTextChat.waitFor({ state: 'visible' })
+    await application.evaluate(() => { globalThis.historyDeleteConfirmed = true })
+    await removeTextChat.click()
+    await removeTextChat.waitFor({ state: 'detached' })
+    await chat.getByRole('button', { name: '关闭历史对话' }).click()
+    await chat.getByRole('button', { name: '截图提问', exact: true }).waitFor()
+    assert.equal(await chat.locator('.turn').count(), 0)
+    console.log('PASS deleting the active conversation requires confirmation and opens a blank chat')
+
     await cropAgain(() => chat.getByRole('button', { name: '截图提问', exact: true }).click())
     await input.fill('单独的问题')
     await input.press('Enter')
     await chat.locator('pre code').first().waitFor()
     await chat.getByRole('button', { name: '停止生成' }).waitFor({ state: 'hidden' })
-    assert.equal(await application.evaluate(() => globalThis.smokeRequests[5].input.length), 1)
+    assert.equal(await application.evaluate(() => globalThis.smokeRequests[6].input.length), 1)
 
     await chat.getByRole('button', { name: '历史对话', exact: true }).click()
     const historySearch = chat.getByRole('textbox', { name: '搜索对话' })
-    await chat.getByRole('button', { name: /单独的问题/ }).waitFor()
+    await chat.locator('.history-item').filter({ hasText: '单独的问题' }).waitFor()
     await historySearch.fill('公式')
-    assert.equal(await chat.getByRole('button', { name: /单独的问题/ }).count(), 0)
-    await chat.getByRole('button', { name: /这是一个公式/ }).click()
+    assert.equal(await chat.locator('.history-item').filter({ hasText: '单独的问题' }).count(), 0)
+    await chat.locator('.history-item').filter({ hasText: '这是一个公式' }).click()
     await chat.getByText('对比这两张图', { exact: true }).waitFor()
     assert.equal(await chat.getByRole('button', { name: '查看截图' }).count(), 2)
     await chat.getByRole('button', { name: '新对话' }).click()
@@ -441,7 +527,7 @@ async function run() {
       const followup = translation.getByRole('textbox', { name: '输入你的问题' })
       await followup.fill('这里的 makes 是什么词性？')
       await followup.press('Enter')
-      await translation.getByText('这里的 makes 是什么词性？', { exact: true }).waitFor()
+      await translation.getByRole('main', { name: '划词翻译' }).getByText('这里的 makes 是什么词性？', { exact: true }).waitFor()
       await translation.getByRole('button', { name: '停止生成' }).waitFor({ state: 'hidden' })
       const textRequests = await application.evaluate(() => globalThis.smokeRequests.slice(-3))
       assert.equal(textRequests.length, 3)
@@ -521,8 +607,10 @@ async function run() {
     }
     assert.ok(afterRestart, 'The tray opens the conversation window after restart')
     await afterRestart.getByRole('button', { name: '历史对话', exact: true }).click()
+    await afterRestart.locator('.history-item').filter({ hasText: '单独的问题' }).waitFor()
+    assert.equal(await afterRestart.locator('.history-item').filter({ hasText: '不用截图的第一问' }).count(), 0)
     await afterRestart.getByRole('textbox', { name: '搜索对话' }).fill('公式')
-    await afterRestart.getByRole('button', { name: /这是一个公式/ }).first().click()
+    await afterRestart.locator('.history-item').filter({ hasText: '这是一个公式' }).first().click()
     await afterRestart.getByText('对比这两张图', { exact: true }).waitFor()
     assert.equal(await afterRestart.getByRole('button', { name: '查看截图' }).count(), 2)
     await application.evaluate(() => {

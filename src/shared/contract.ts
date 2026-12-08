@@ -19,8 +19,9 @@ export type Settings = {
   theme: Theme; mode: Mode; baseUrl: string; canStartAtLogin: boolean; startAtLogin: boolean;
 }
 export type ModelSettingsUpdate = Pick<Settings, 'model' | 'baseUrl'> & { apiKey?: string }
-export type WindowAction = 'minimize' | 'maximize' | 'close'
+export type WindowAction = 'minimize' | 'maximize' | 'hide' | 'close'
 export type Reply = { ok: true } | { ok: false; message: string }
+export type DeleteHistoryReply = { ok: true; deleted: boolean } | Extract<Reply, { ok: false }>
 export type ModeReply = ({ ok: true } & Pick<Settings, 'mode' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ShortcutReply = ({ ok: true } & Pick<Settings, 'shortcut' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ModelSettingsReply = ({ ok: true } & Pick<Settings, 'model' | 'baseUrl' | 'hasApiKey'>) | Extract<Reply, { ok: false }>
@@ -50,6 +51,7 @@ export interface DesktopApi {
   newChat(): Promise<Reply>
   listHistory(): Promise<HistoryEntry[]>
   openHistory(id: string): Promise<Reply>
+  deleteHistory(id: string): Promise<DeleteHistoryReply>
   captureInChat(): void
   removeScreenshot(id: string): Promise<Reply>
   retryAnswer(): Promise<Reply>
@@ -74,6 +76,7 @@ export const channels = {
   captureFrame: 'capture:frame', captureMounted: 'capture:mounted', captureReady: 'capture:ready',
   cancelCapture: 'capture:cancel', finishSelection: 'capture:finish',
   readChat: 'chat:read', newChat: 'chat:new', listHistory: 'chat:history', openHistory: 'chat:open-history',
+  deleteHistory: 'chat:delete-history',
   captureInChat: 'chat:capture', removeScreenshot: 'chat:remove-image', retryAnswer: 'chat:retry', chatChanged: 'chat:changed',
   ask: 'chat:ask', translate: 'chat:translate', copyAnswer: 'chat:copy', stop: 'chat:stop', answer: 'chat:answer',
   activateTranslation: 'selection:activate',

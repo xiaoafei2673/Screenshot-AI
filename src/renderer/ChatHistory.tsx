@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Check, Search, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, Search, Trash2, X } from 'lucide-react'
 import type { HistoryEntry } from '../shared/contract'
 
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -9,7 +9,8 @@ export function ChatHistory({ active, updatedAt, close }: { active?: string; upd
   const [entries, setEntries] = useState<HistoryEntry[]>()
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
-  const [opening, setOpening] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const searchInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let current = true
@@ -17,17 +18,31 @@ export function ChatHistory({ active, updatedAt, close }: { active?: string; upd
       if (current) setEntries(items)
     }).catch(() => { if (current) setError('无法读取历史对话。') })
     return () => { current = false }
-  }, [updatedAt])
+  }, [active, updatedAt])
 
   async function open(id: string) {
-    setOpening(true)
+    setBusy(true)
     setError('')
     try {
       const result = await window.desktop.openHistory(id)
       if (result.ok) close()
       else setError(result.message)
     } catch { setError('无法打开这条历史对话。') }
-    finally { setOpening(false) }
+    finally { setBusy(false) }
+  }
+
+  async function remove(id: string) {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await window.desktop.deleteHistory(id)
+      if (!result.ok) setError(result.message)
+      else if (result.deleted) {
+        setEntries((current) => current?.filter((entry) => entry.id !== id))
+        searchInput.current?.focus()
+      }
+    } catch { setError('无法删除这条历史对话。') }
+    finally { setBusy(false) }
   }
 
   const today = new Date()
@@ -50,7 +65,7 @@ export function ChatHistory({ active, updatedAt, close }: { active?: string; upd
     <section className="history-drawer" aria-label="历史对话">
       <header><h2>历史对话</h2><button className="icon-button" type="button" onClick={close} aria-label="关闭历史对话"><X size={19} /></button></header>
       <label className="history-search"><Search size={17} aria-hidden="true" />
-        <input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索对话" aria-label="搜索对话" />
+        <input ref={searchInput} autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索对话" aria-label="搜索对话" />
       </label>
       <div className="history-list">
         {error && <p className="problem" role="alert">{error}</p>}
@@ -58,11 +73,14 @@ export function ChatHistory({ active, updatedAt, close }: { active?: string; upd
         {entries && !groups.size && <p className="history-empty">{query ? '没有匹配的对话' : '暂无历史对话'}</p>}
         {[...groups].map(([label, items]) => <section className="history-group" key={label}>
           <h3>{label}</h3>
-          {items.map(({ id, title, updatedAt: stamp }) => <button type="button" key={id} disabled={opening}
-            className="history-item" aria-current={id === active} onClick={() => void open(id)} title={title}>
-            <span>{title}</span><time dateTime={new Date(stamp).toISOString()}>{clock.format(stamp)}</time>
-            {id === active && <Check size={16} aria-hidden="true" />}
-          </button>)}
+          {items.map(({ id, title, updatedAt: stamp }) => <div className="history-row" key={id}>
+            <button type="button" disabled={busy} className="history-item" aria-current={id === active} onClick={() => void open(id)} title={title}>
+              <span>{title}</span><time dateTime={new Date(stamp).toISOString()}>{clock.format(stamp)}</time>
+              {id === active && <Check size={16} aria-hidden="true" />}
+            </button>
+            <button type="button" disabled={busy} className="icon-button history-delete" onClick={() => void remove(id)}
+              aria-label={`删除对话「${title}」`} title="删除对话"><Trash2 size={15} /></button>
+          </div>)}
         </section>)}
       </div>
     </section>

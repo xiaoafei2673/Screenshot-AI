@@ -25,6 +25,7 @@ const api: DesktopApi = {
   newChat: () => ipcRenderer.invoke(channels.newChat),
   listHistory: () => ipcRenderer.invoke(channels.listHistory),
   openHistory: (id) => ipcRenderer.invoke(channels.openHistory, id),
+  deleteHistory: (id) => ipcRenderer.invoke(channels.deleteHistory, id),
   captureInChat: () => ipcRenderer.send(channels.captureInChat),
   removeScreenshot: (id) => ipcRenderer.invoke(channels.removeScreenshot, id),
   retryAnswer: () => ipcRenderer.invoke(channels.retryAnswer),

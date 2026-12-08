@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { KeyboardEvent, RefObject } from 'react'
 import { Clock3, ImagePlus, Pencil, RotateCcw, Scan, SendHorizontal, Sparkle, Square, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -35,6 +36,8 @@ export function Chat() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [error, setError] = useState('')
   const historyButton = useRef<HTMLButtonElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const focusAfterHistory = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -54,6 +57,12 @@ export function Chat() {
     return () => { active = false; removeChat(); removeAnswer(); removeSettings() }
   }, [])
 
+  useLayoutEffect(() => {
+    if (historyOpen || !focusAfterHistory.current) return
+    focusAfterHistory.current = false
+    input.current?.focus()
+  }, [historyOpen])
+
   function closeHistory() {
     setHistoryOpen(false)
     historyButton.current?.focus()
@@ -67,11 +76,29 @@ export function Chat() {
     } catch { setError('无法新建对话。') }
   }
 
-  return <div className={`app-window chat-view${info?.source ? ' translation-view' : ''}`} onKeyDown={(event) => {
-    if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented) return
-    if (historyOpen) closeHistory()
-    else if (!document.querySelector('dialog[open]')) window.desktop.windowAction('close')
-  }}>
+  function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isComposing || event.defaultPrevented || document.querySelector('dialog[open]')) return
+    if (event.key === 'Escape') {
+      if (event.keyCode === 229) return
+      if (historyOpen) closeHistory()
+      else window.desktop.windowAction('hide')
+      return
+    }
+    if (!input.current || event.ctrlKey || event.altKey || event.metaKey) return
+    const slashFromIme = event.code === 'Slash' && !event.shiftKey && (event.key === 'Process' || event.keyCode === 229)
+    if (event.key !== '/' && event.key !== '、' && !slashFromIme) return
+    const target = event.target
+    const editing = target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'))
+    if (editing) return
+
+    event.preventDefault()
+    if (historyOpen) {
+      focusAfterHistory.current = true
+      setHistoryOpen(false)
+    } else input.current.focus()
+  }
+
+  return <div className={`app-window chat-view${info?.source ? ' translation-view' : ''}`} onKeyDown={handleKeys}>
     <TitleBar chat />
     <nav className="chat-toolbar" aria-label="对话工具">
       <button type="button" onClick={() => void newChat()} disabled={!info}><Pencil size={17} /> 新对话</button>
@@ -82,20 +109,19 @@ export function Chat() {
     </nav>
     <div className="chat-body">
       {error && <p className="chat-error problem" role="alert">{error}</p>}
-      {info && <ConversationPanel key={info.id} info={info} inactive={historyOpen} />}
+      {info && <ConversationPanel key={info.id} info={info} inactive={historyOpen} input={input} />}
       {historyOpen && <ChatHistory active={info?.id} updatedAt={info?.updatedAt} close={closeHistory} />}
     </div>
   </div>
 }
 
-function ConversationPanel({ info, inactive }: { info: ChatInfo; inactive: boolean }) {
+function ConversationPanel({ info, inactive, input }: { info: ChatInfo; inactive: boolean; input: RefObject<HTMLTextAreaElement | null> }) {
   const { turns, source, pending, queued, hasApiKey } = info
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [stopping, setStopping] = useState(false)
   const [previewImage, setPreviewImage] = useState<Screenshot>()
   const [copyStatus, setCopyStatus] = useState('')
-  const input = useRef<HTMLTextAreaElement>(null)
   const conversation = useRef<HTMLDivElement>(null)
   const preview = useRef<HTMLDialogElement>(null)
   const follow = useRef(true)
@@ -104,13 +130,13 @@ function ConversationPanel({ info, inactive }: { info: ChatInfo; inactive: boole
   useLayoutEffect(() => {
     if (lastQueued) follow.current = true
   }, [lastQueued])
-  useEffect(() => { if (!inactive && lastQueued) input.current?.focus() }, [lastQueued, inactive])
+  useEffect(() => { if (!inactive && lastQueued) input.current?.focus() }, [lastQueued, inactive, input])
   useEffect(() => {
     if (!pending?.running) {
       setStopping(false)
       if (!inactive && document.activeElement === document.body) input.current?.focus()
     }
-  }, [pending?.running, inactive])
+  }, [pending?.running, inactive, input])
   useEffect(() => { if (previewImage) preview.current?.showModal() }, [previewImage])
   useLayoutEffect(() => {
     const element = conversation.current
@@ -119,7 +145,7 @@ function ConversationPanel({ info, inactive }: { info: ChatInfo; inactive: boole
 
   const translation = turns.find((turn) => turn.language)
   const language = pending?.language ?? translation?.language ?? languages[0]
-  const canAsk = !!(source || turns.length || queued.length || pending?.images?.length)
+  const isEmpty = !source && !turns.length && !queued.length && !pending
 
   async function action(perform: () => Promise<Reply>) {
     setError('')
@@ -137,7 +163,7 @@ function ConversationPanel({ info, inactive }: { info: ChatInfo; inactive: boole
   }
 
   async function send(question: string) {
-    if (!canAsk || !question.trim() || pending?.running || !requireKey()) return
+    if (!question.trim() || pending?.running || !requireKey()) return
     follow.current = true
     if (await action(() => window.desktop.ask(question))) setDraft((before) => before === question ? '' : before)
   }
@@ -165,7 +191,7 @@ function ConversationPanel({ info, inactive }: { info: ChatInfo; inactive: boole
   }
 
   return <div className="conversation-panel" inert={inactive}>
-    <main ref={conversation} className={`conversation${canAsk ? '' : ' blank-conversation'}`} aria-label={source ? '划词翻译' : '截图问答'} onScroll={(event) => {
+    <main ref={conversation} className={`conversation${isEmpty ? ' blank-conversation' : ''}`} aria-label={source ? '划词翻译' : '问答'} onScroll={(event) => {
       const element = event.currentTarget
       follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 56
     }}>
@@ -182,7 +208,7 @@ function ConversationPanel({ info, inactive }: { info: ChatInfo; inactive: boole
             onClick={() => void copyTranslation(translation.answer)}>复制</button></div>
         </> : <button type="button" className="secondary-button" onClick={() => translate(language)}>翻译</button>}
       </section>}
-      {!canAsk && <div className="new-chat-empty">
+      {isEmpty && <div className="new-chat-empty">
         <span className="empty-capture-icon" aria-hidden="true"><Scan size={70} /><ImagePlus size={35} /></span>
         <button type="button" className="primary-button" onClick={() => window.desktop.captureInChat()}>截图提问</button>
         {info.mode !== 'translate' && <span>{info.shortcut.split('+').join(' + ')}</span>}
@@ -202,22 +228,23 @@ function ConversationPanel({ info, inactive }: { info: ChatInfo; inactive: boole
     </main>
     <footer className="composer">
       <form className="input-box" onSubmit={(event) => { event.preventDefault(); void send(draft) }}>
-        <textarea ref={input} aria-label="输入你的问题" disabled={!canAsk} placeholder={source ? '追问词义、语法或用法…'
-          : turns.length ? '继续提问…' : canAsk ? '输入你的问题…' : '截图后输入问题…'} rows={1} value={draft} maxLength={4000}
+        <textarea ref={input} autoFocus={!inactive} aria-label="输入你的问题" aria-keyshortcuts="/" placeholder={source ? '追问词义、语法或用法…'
+          : turns.length ? '继续提问…' : '输入你的问题…'} rows={1} value={draft} maxLength={4000}
           onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault()
               void send(draft)
             }
           }} />
+        <kbd className="composer-shortcut" title="按 / 或 、 定位到提问框">/</kbd>
         {pending?.running
           ? <button type="button" className="send-button" disabled={stopping} aria-label="停止生成" title="停止生成"
             onClick={() => { setStopping(true); window.desktop.stop() }}><Square size={14} fill="currentColor" /></button>
-          : <button type="submit" className="send-button" disabled={!canAsk || !draft.trim()} aria-label="发送问题" title="发送问题"><SendHorizontal size={19} /></button>}
+          : <button type="submit" className="send-button" disabled={!draft.trim()} aria-label="发送问题" title="发送问题"><SendHorizontal size={19} /></button>}
       </form>
       {error && <p className="problem composer-note" role="alert">{error}</p>}
       {info.storageError && <p className="problem composer-note" role="alert">{info.storageError}</p>}
-      {!hasApiKey && canAsk && <button className="text-button composer-note" type="button" onClick={() => window.desktop.openSettings()}>配置 API Key 后即可使用</button>}
+      {!hasApiKey && <button className="text-button composer-note" type="button" onClick={() => window.desktop.openSettings()}>配置 API Key 后即可使用</button>}
       {hasApiKey && !!queued.length && <p className="composer-note">发送时，截图和问题将交给已配置的模型服务。</p>}
     </footer>
     {previewImage && <dialog ref={preview} className="preview" onClose={() => setPreviewImage(undefined)}>

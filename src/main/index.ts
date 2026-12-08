@@ -6,10 +6,10 @@ import { lstatSync } from 'node:fs'
 import { join, parse } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { channels, languages, modes, studyQuestion, themes } from '../shared/contract'
-import type { ChatInfo, Conversation, Language, Mode, ModeReply, ModelSettingsReply, ModelSettingsUpdate, PendingTurn, Rect, Reply, Screenshot, Selection, Settings, ShortcutReply, Theme, Turn, WindowAction } from '../shared/contract'
+import type { ChatInfo, Conversation, DeleteHistoryReply, Language, Mode, ModeReply, ModelSettingsReply, ModelSettingsUpdate, PendingTurn, Rect, Reply, Screenshot, Selection, Settings, ShortcutReply, Theme, Turn, WindowAction } from '../shared/contract'
 import { pixelCrop, placeChat } from '../shared/geometry'
 import { isShortcut } from '../shared/shortcut'
-import { listConversations, readConversation, saveConversation } from './history'
+import { deleteConversation, listConversations, readConversation, saveConversation } from './history'
 import { answerError, makeRequest, streamAnswer, translationQuestion } from './openai'
 import { getApiKey, normalizeBaseUrl, readSettings, writeSettings } from './settings'
 import type { SavedSettings } from './settings'
@@ -437,7 +437,6 @@ function startAutomaticAnswer(): void {
 function ask(session: Chat, question: string): Reply {
   if (typeof question !== 'string') return { ok: false, message: '请输入问题。' }
   const images = [...(session.pending?.images ?? []), ...session.queued]
-  if (!images.length && !session.source && !session.turns.length) return { ok: false, message: '请先截图。' }
   return startAnswer(session, { question: question.trim(), images }, [])
 }
 
@@ -673,6 +672,22 @@ function registerIpc(): void {
       return { ok: false, message: '无法打开这条历史对话。' }
     }
   })
+  ipcMain.handle(channels.deleteHistory, async ({ sender }, id: string): Promise<DeleteHistoryReply> => {
+    const window = chatWindow
+    if (!window || !fromChat(sender)) return denied
+    try {
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'warning', title: '删除对话', message: '删除这条历史对话？',
+        detail: '这条对话及其附件将从本机删除。', buttons: ['取消', '删除'], defaultId: 0, cancelId: 0,
+      })
+      if (response !== 1 || window.isDestroyed()) return { ok: true, deleted: false }
+      deleteConversation(id)
+      if (chat.id === id) switchChat(newConversation())
+      return { ok: true, deleted: true }
+    } catch {
+      return { ok: false, message: '无法删除这条历史对话。' }
+    }
+  })
   ipcMain.on(channels.captureInChat, ({ sender }) => {
     if (!fromChat(sender) || runningMode) return
     if (saved.mode === 'study') void runShortcut()
@@ -722,6 +737,9 @@ function registerIpc(): void {
     switch (action) {
       case 'minimize': window.minimize(); break
       case 'maximize': window.isMaximized() ? window.unmaximize() : window.maximize(); break
+      case 'hide':
+        if (window === chatWindow) window.hide()
+        break
       case 'close': window.close(); break
     }
   })
