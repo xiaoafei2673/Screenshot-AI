@@ -299,6 +299,103 @@ p.composer-note { color: var(--muted); }
 .capture-guide { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; white-space: nowrap; pointer-events: none; background: #192535; color: white; padding: 9px 12px; border-radius: 8px; }
 .capture-guide kbd { padding: 2px 5px; background: #344156; border-color: #57677e; font-size: 12px; }
 
+:root[data-theme='glacier'] {
+  --surface: #f7f8fc;
+  --chrome: #f8f9fcd9;
+  --surface-muted: #edf1fa;
+  --text: #172544;
+  --muted: #52617a;
+  --line: #d6deed;
+  --control-border: #bac8e2;
+  --accent: #3564bf;
+  --accent-hover: #294f9b;
+  --accent-text: #2454a8;
+  --accent-soft: #e1e9fa;
+  --selection: #cadbfd;
+  --shadow: #3b4d7e1a;
+  --glass-surface: linear-gradient(135deg, #fffdf9ed, #edf2fbe0);
+  --glass-border: #fffffff0;
+  --glass-shadow: 0 4px 13px var(--shadow);
+  --glacier-paint: url('./assets/glacier-impasto.jpg');
+
+  .app-window {
+    position: relative;
+    isolation: isolate;
+    background:
+      radial-gradient(ellipse at 84% 22%, #e7eefc, transparent 65%),
+      radial-gradient(ellipse at 12% 72%, #f4f0e9, transparent 62%),
+      var(--surface);
+  }
+
+  :is(.settings-view, .chat-view:has(.blank-conversation)) {
+    &::before, &::after {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      pointer-events: none;
+      background: var(--glacier-paint) center / cover no-repeat;
+    }
+
+    &::before {
+      top: 0;
+      right: 0;
+      width: min(78%, 880px);
+      height: min(53%, 490px);
+      opacity: .88;
+      mask-image: radial-gradient(ellipse 100% 100% at top right, #000 12%, transparent 97%);
+    }
+
+    &::after {
+      bottom: 0;
+      left: 0;
+      width: min(49%, 530px);
+      height: min(34%, 340px);
+      opacity: .38;
+      mask-image: radial-gradient(ellipse 100% 100% at bottom left, #000, transparent 96%);
+    }
+  }
+
+  .titlebar, .chat-toolbar {
+    background: var(--chrome);
+    border-bottom-color: var(--glass-border);
+  }
+
+  .brand-icon svg:last-child { background: transparent; }
+
+  .settings-section, .input-box, .empty-capture-icon {
+    border: 1px solid var(--glass-border);
+    background: var(--glass-surface);
+    box-shadow: var(--glass-shadow);
+  }
+
+  .settings-section {
+    margin-bottom: 8px;
+    padding: 8px 14px;
+    border-radius: 16px;
+  }
+
+  .settings-section:last-child { margin-bottom: 0; }
+
+  .settings-section h2 svg { color: var(--accent-text); }
+
+  .theme-control, .setting-row > input, .key-field input, .key-combination kbd {
+    background: #f8faffac;
+    box-shadow: 0 1px 3px var(--shadow);
+  }
+
+  .empty-capture-icon {
+    padding: 8px;
+    border-radius: 17px;
+  }
+
+  .primary-button, .send-button, .startup-toggle[aria-checked='true'] {
+    background: linear-gradient(#3d6bc3, var(--accent));
+    box-shadow: 0 2px 6px var(--shadow);
+  }
+
+  .primary-button:hover:not(:disabled), .send-button:hover:not(:disabled) { background: var(--accent-hover); }
+}
+
 @media (max-width: 620px) {
   .settings-form { width: calc(100% - 32px); }
   .settings-section { --row-indent: 14px; }
