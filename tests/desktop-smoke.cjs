@@ -1,0 +1,463 @@
+const assert = require('node:assert/strict')
+const { execFile } = require('node:child_process')
+const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
+const { tmpdir } = require('node:os')
+const { basename, dirname, join, resolve } = require('node:path')
+const { pathToFileURL } = require('node:url')
+const { promisify } = require('node:util')
+const { _electron: electron, chromium } = require('playwright-core')
+
+const powershell = (command) => promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true })
+
+async function moveMouse(from, to = from, windowHandle, moveOnly = false) {
+  const coordinates = from ? `
+$x = ${from.x}
+$y = ${from.y}` : `
+$rect = New-Object TestMouse+Rect
+if (-not [TestMouse]::GetWindowRect($handle, [ref]$rect)) { throw 'Cannot locate the translation button' }
+$x = [int](($rect.left + $rect.right) / 2)
+$y = [int](($rect.top + $rect.bottom) / 2)`
+  const checkWindow = windowHandle ? `
+$hit = [TestMouse]::GetAncestor([TestMouse]::WindowFromPoint([TestMouse+Point]::new($x,$y)),2)
+$root = [TestMouse]::GetAncestor($handle,2)
+if ($hit -ne $root) {
+  $owner = [uint32]0
+  [TestMouse]::GetWindowThreadProcessId($hit,[ref]$owner) | Out-Null
+  throw "Another window is at ($x,$y). Expected $root; found $hit (process $((Get-Process -Id $owner -ErrorAction SilentlyContinue).ProcessName))"
+}` : ''
+  const dx = to ? to.x - from.x : 0
+  const dy = to ? to.y - from.y : 0
+  await powershell(`Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class TestMouse {
+  [StructLayout(LayoutKind.Sequential)] public struct Point { public int x,y; public Point(int x,int y) { this.x=x; this.y=y; } }
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left,top,right,bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(Point point);
+  [DllImport("user32.dll")] public static extern System.IntPtr GetAncestor(System.IntPtr window, uint flags);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint pid);
+  [DllImport("user32.dll")] public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr context);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, System.UIntPtr extra);
+}
+'@
+[TestMouse]::SetThreadDpiAwarenessContext([IntPtr](-4)) | Out-Null
+$handle = [IntPtr]([long]${windowHandle ?? 0})
+${coordinates}
+[TestMouse]::SetCursorPos($x,$y) | Out-Null
+${checkWindow}
+${moveOnly ? 'exit 0' : ''}
+Start-Sleep -Milliseconds 100
+[TestMouse]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+for ($i=1; $i -le 12; $i++) {
+  [TestMouse]::SetCursorPos([Math]::Round($x+(${dx})*$i/12),[Math]::Round($y+(${dy})*$i/12)) | Out-Null
+  Start-Sleep -Milliseconds 18
+}
+[TestMouse]::mouse_event(4,0,0,0,[UIntPtr]::Zero)`)
+}
+
+async function activateEdge(title) {
+  const { stdout } = await powershell(`$deadline = (Get-Date).AddSeconds(5); do { $window = Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*${title}*' } | Select-Object -First 1; if ($window -and (New-Object -ComObject WScript.Shell).AppActivate($window.Id)) { $window.MainWindowHandle.ToInt64(); exit 0 }; Start-Sleep -Milliseconds 100 } until ((Get-Date) -ge $deadline); exit 1`)
+  return stdout.trim()
+}
+
+function readingPdf() {
+  const text = 'BT /F1 30 Tf 46 155 Td (Practice makes perfect.) Tj ET\n'
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 250] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${text.length} >>\nstream\n${text}endstream`,
+  ]
+  let pdf = '%PDF-1.4\n'
+  const offsets = []
+  for (const [index, object] of objects.entries()) {
+    offsets.push(pdf.length)
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`
+  }
+  return `${pdf}xref\n0 6\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`
+}
+
+async function run() {
+  const root = resolve(__dirname, '..')
+  const appRoot = process.argv.includes('--packaged') ? join(root, 'release', 'win-unpacked', 'resources', 'app.asar') : root
+  const tempRoot = resolve(tmpdir())
+  const profile = await mkdtemp(join(tempRoot, 'screenshot-ai-smoke-'))
+  const entry = join(profile, 'start.cjs')
+  const fakeKey = 'synthetic-desktop-test-key'
+  let application
+  let browser
+
+  try {
+    await writeFile(join(profile, 'settings.json'), JSON.stringify({ shortcut: 'Ctrl+Alt+K', mode: 'study', theme: 'dark' }))
+    await writeFile(entry, `
+      const { app } = require('electron')
+      app.setPath('userData', ${JSON.stringify(profile)})
+      app.setAppPath(${JSON.stringify(appRoot)})
+      require(${JSON.stringify(join(appRoot, 'out', 'main', 'index.js'))})
+    `)
+    application = await electron.launch({ executablePath: require('electron'), args: [entry], timeout: 20_000 })
+    let settings
+    for (let attempt = 0; attempt < 200 && !settings; attempt++) {
+      settings = application.windows().find((page) => page.url().endsWith('#settings'))
+      if (!settings) await new Promise((ready) => setTimeout(ready, 50))
+    }
+    assert.ok(settings, 'Settings window is available')
+    await settings.getByRole('heading', { name: '设置' }).waitFor()
+    assert.equal(await settings.getByRole('button', { name: '冰川蓝' }).getAttribute('aria-pressed'), 'true')
+    assert.equal(await settings.getByRole('button', { name: '保存设置' }).count(), 0)
+    await settings.getByRole('button', { name: '最大化' }).click()
+    await settings.getByRole('button', { name: '还原窗口' }).click()
+    await settings.getByRole('button', { name: '最大化' }).waitFor()
+    await settings.getByRole('button', { name: '薄荷绿' }).click()
+    await settings.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#087b60')
+    assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).theme, 'mint')
+    await settings.getByRole('button', { name: '浅丁香紫' }).click()
+    await settings.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#7041c3')
+    assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).theme, 'lilac')
+    await settings.getByRole('button', { name: '测试模型' }).click()
+    await settings.getByText('请先填写 API Key。', { exact: true }).waitFor()
+    await settings.getByLabel('API Key', { exact: true }).fill(fakeKey)
+    await settings.getByRole('button', { name: '查看输入的密钥' }).click()
+    assert.equal(await settings.getByLabel('API Key', { exact: true }).getAttribute('type'), 'text')
+    await settings.getByText('模型配置已生效', { exact: true }).waitFor()
+    await settings.getByLabel('模型名称').focus()
+    await settings.locator('#api-key[type=password]').waitFor()
+    assert.equal(await settings.getByLabel('API Key', { exact: true }).getAttribute('type'), 'password')
+    const stored = await readFile(join(profile, 'settings.json'), 'utf8')
+    assert.ok(JSON.parse(stored).encryptedKey)
+    assert.ok(!stored.includes(fakeKey))
+    await application.evaluate(() => {
+      globalThis.modelTests = []
+      globalThis.fetch = async (url, options) => {
+        globalThis.modelTests.push({ url: String(url), body: JSON.parse(options.body) })
+        if (globalThis.modelTests.length === 2) return new Response('{"error":{"message":"synthetic unauthorized response"}}', {
+          status: 401, headers: { 'content-type': 'application/json' },
+        })
+        return new Response('data: {"type":"response.output_text.delta","delta":"蓝色"}\n\ndata: {"type":"response.completed"}\n\n', {
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      }
+    })
+    await settings.getByRole('button', { name: '测试模型' }).click()
+    await settings.getByText('测试成功，模型已返回图像问答结果。', { exact: true }).waitFor()
+    const [modelTest] = await application.evaluate(() => globalThis.modelTests)
+    assert.equal(modelTest.url, 'https://api.openai.com/v1/responses')
+    assert.equal(modelTest.body.model, 'gpt-5-mini')
+    assert.equal(modelTest.body.store, false)
+    assert.equal(modelTest.body.input[0].content[0].type, 'input_image')
+    assert.ok(modelTest.body.input[0].content[0].image_url.startsWith('data:image/png;base64,'))
+    await settings.getByRole('button', { name: '测试模型' }).click()
+    await settings.getByText('API Key 无效，请在设置中更新。', { exact: true }).waitFor()
+    console.log('PASS instant persisted themes, automatic encrypted credentials, and model image test success and failure')
+
+    async function setMode(label, mode) {
+      await (await application.browserWindow(settings)).evaluate((window) => window.show())
+      const button = settings.getByRole('button', { name: label, exact: true })
+      await button.click()
+      await settings.locator('button[aria-pressed="true"]').filter({ hasText: label }).waitFor()
+      assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).mode, mode)
+    }
+    const modelInput = settings.getByLabel('模型名称')
+    const savedModel = await modelInput.inputValue()
+    await modelInput.fill('')
+    await setMode('正常模式', 'normal')
+    assert.equal(await modelInput.inputValue(), '')
+    assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).model, savedModel)
+    await modelInput.fill(savedModel)
+    console.log('PASS switching from study to normal takes effect immediately without saving other changes')
+    assert.equal(await settings.getByRole('button', { name: '框选截图', exact: true }).count(), 0)
+    for (const label of ['工作模式', '界面外观']) {
+      const inactiveButtons = settings.getByRole('group', { name: label }).locator('button[aria-pressed="false"]')
+      assert.equal(await inactiveButtons.count(), 2)
+      assert.deepEqual(await inactiveButtons.evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button).boxShadow)), ['none', 'none'])
+    }
+
+    await application.evaluate(() => {
+      globalThis.smokeRequests = []
+      globalThis.fetch = async (_url, options) => {
+        const requests = globalThis.smokeRequests
+        requests.push(JSON.parse(options.body))
+        if (requests.length === 1) return new Response('{"error":{"message":"synthetic failure"}}', {
+          status: 503, headers: { 'content-type': 'application/json' },
+        })
+        if (requests.length === 4) return new Promise((_, reject) => {
+          if (options.signal.aborted) { reject(options.signal.reason); return }
+          options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true })
+        })
+        const isText = requests.at(-1).input[0].content[0].type === 'input_text'
+        const events = isText ? [
+          { type: 'response.output_text.delta', delta: '熟能生巧。' }, { type: 'response.completed' },
+        ] : [
+          { type: 'response.output_text.delta', delta: '这是一个公式 $x^2$。\n\n' },
+          { type: 'response.output_text.delta', delta: '```js\nconst x = 1\n```' },
+          { type: 'response.completed' },
+        ]
+        return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      }
+    })
+
+    async function openCapture(trigger) {
+      await trigger()
+      for (let attempt = 0; attempt < 180; attempt++) {
+        const visible = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((window) =>
+          window.webContents.getURL().endsWith('#capture') && window.isVisible()))
+        const overlay = visible && application.windows().find((page) => page.url().endsWith('#capture'))
+        if (overlay) {
+          await overlay.waitForFunction(() => document.querySelector('.screen-image')?.naturalWidth > 0)
+          return overlay
+        }
+        await new Promise((ready) => setTimeout(ready, 50))
+      }
+      throw new Error('Screenshot overlay is not visible')
+    }
+
+    async function sendShortcut() {
+      await powershell("Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^%k')")
+    }
+
+    const cancelled = await openCapture(sendShortcut)
+    await cancelled.keyboard.press('Escape')
+    await cancelled.locator('.screen-image').waitFor({ state: 'detached' })
+    assert.equal(await application.evaluate(() => globalThis.smokeRequests.length), 0)
+    console.log('PASS capture cancellation before sending')
+
+    const overlay = await openCapture(sendShortcut)
+    assert.equal(overlay, cancelled)
+    const size = await overlay.evaluate(() => ({
+      width: document.querySelector('.screen-image').naturalWidth,
+      height: document.querySelector('.screen-image').naturalHeight,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    }))
+    const floatOpened = application.waitForEvent('window', { timeout: 12_000 })
+    await overlay.mouse.move(140, 150)
+    await overlay.mouse.down()
+    await overlay.mouse.move(360, 270, { steps: 5 })
+    await overlay.mouse.up()
+    const chat = await floatOpened
+    const expectedWidth = Math.ceil(360 * size.width / size.viewportWidth) - Math.floor(140 * size.width / size.viewportWidth)
+    const expectedHeight = Math.ceil(270 * size.height / size.viewportHeight) - Math.floor(150 * size.height / size.viewportHeight)
+    await chat.getByRole('button', { name: '查看截图' }).click()
+    await chat.getByText(`${expectedWidth} × ${expectedHeight} 像素`).waitFor()
+    await chat.getByRole('button', { name: '关闭预览' }).click()
+    await overlay.locator('.screen-image').waitFor({ state: 'detached' })
+    assert.equal(await application.evaluate(() => globalThis.smokeRequests.length), 0)
+    console.log('PASS global shortcut, real desktop capture, exact crop and float preview')
+
+    await chat.getByRole('button', { name: '解释这张图' }).click()
+    await chat.getByText('模型服务请求失败，请稍后重试。').waitFor()
+    await chat.getByRole('button', { name: '重试' }).click()
+    await chat.locator('.katex').first().waitFor()
+    await chat.locator('pre code').first().waitFor()
+    await chat.getByRole('button', { name: '停止生成' }).waitFor({ state: 'hidden' })
+    assert.equal(await chat.locator('.question-with-image').getByText('请解释这张图。').count(), 1)
+    const input = chat.getByRole('textbox', { name: '输入你的问题' })
+    await input.fill('为什么？')
+    await input.press('Enter')
+    await chat.locator('pre code').nth(1).waitFor()
+    await chat.getByRole('button', { name: '停止生成' }).waitFor({ state: 'hidden' })
+    assert.equal(await chat.locator('.question-with-image').count(), 1)
+    const requests = await application.evaluate(() => globalThis.smokeRequests)
+    assert.ok(requests[0].input[0].content[0].image_url.startsWith('data:image/png;base64,'))
+    assert.deepEqual(requests[0], requests[1])
+    assert.equal(requests[2].input[0].content[0].image_url, requests[0].input[0].content[0].image_url)
+    assert.equal(requests[2].input[1].role, 'assistant')
+    assert.equal(requests[2].input[2].content, '为什么？')
+    console.log('PASS simulated provider, streaming, Markdown, math, retry and image follow-up')
+
+    await input.fill('停止这次生成')
+    await input.press('Enter')
+    await chat.getByRole('button', { name: '停止生成' }).click()
+    await chat.getByText('已停止生成。').waitFor()
+    await chat.getByRole('button', { name: '关闭问答' }).click().catch((error) => { if (!chat.isClosed()) throw error })
+    console.log('PASS stopping a request and closing chat')
+
+    if (process.argv.includes('--reading')) {
+      await setMode('学习模式', 'study')
+      const studyOpened = application.waitForEvent('window', { timeout: 12_000 })
+      await sendShortcut()
+      const study = await studyOpened
+      await study.getByText('请讲解屏幕里的题目或学习内容。先给出思路，再逐步解释。', { exact: true }).waitFor()
+      await study.locator('.katex').first().waitFor()
+      const studyData = await application.evaluate(({ BrowserWindow }) => ({
+        request: globalThis.smokeRequests.at(-1),
+        overlayVisible: BrowserWindow.getAllWindows().some((window) => window.webContents.getURL().endsWith('#capture') && window.isVisible()),
+      }))
+      assert.equal(studyData.request.input[0].content[0].type, 'input_image')
+      assert.equal(studyData.overlayVisible, false)
+      assert.equal(await study.locator('html').getAttribute('data-theme'), 'lilac')
+      await study.getByRole('button', { name: '查看截图' }).click()
+      const dimensions = await study.locator('.preview-image img').evaluate((image) => [image.naturalWidth, image.naturalHeight])
+      const displays = await application.evaluate(({ screen }) => screen.getAllDisplays().map(({ size, scaleFactor }) =>
+        [Math.round(size.width * scaleFactor), Math.round(size.height * scaleFactor)]))
+      assert.ok(displays.some(([width, height]) => width === dimensions[0] && height === dimensions[1]))
+      await study.getByRole('button', { name: '关闭预览' }).click()
+      await study.getByRole('button', { name: '关闭问答' }).click().catch((error) => { if (!study.isClosed()) throw error })
+      console.log('PASS study mode automatically sends a complete display without an overlay')
+
+      await setMode('翻译模式', 'translate')
+      await (await application.browserWindow(settings)).evaluate((window) => window.hide())
+      await application.evaluate(({ clipboard }) => {
+        clipboard.writeText = (text) => { globalThis.copiedTranslation = text }
+      })
+      assert.equal(await application.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Ctrl+Alt+K')), false)
+      const origin = await application.evaluate(({ screen }) => {
+        const primary = screen.getPrimaryDisplay()
+        const { workArea } = screen.getAllDisplays().find(({ id }) => id !== primary.id) ?? primary
+        return { x: workArea.x + 80, y: workArea.y + 80 }
+      })
+      browser = await chromium.launch({ channel: 'msedge', headless: false, args: [`--window-position=${origin.x},${origin.y}`, '--window-size=1120,750'] })
+      const page = await browser.newPage({ viewport: null })
+      await page.setContent('<title>Screenshot AI Reading Fixture</title><p id="passage" style="font:32px Arial;margin:90px 40px">Practice makes perfect.</p><p>This separate paragraph is not selected.</p>')
+      await page.bringToFront()
+      let readerHandle = await activateEdge('Screenshot AI Reading Fixture')
+
+      async function dragText(left, right, y, htmlPage = true) {
+        const position = await page.evaluate(() => ({
+          x: screenX + (outerWidth - innerWidth) / 2,
+          y: screenY + outerHeight - innerHeight - (outerWidth - innerWidth) / 2,
+          scale: devicePixelRatio,
+        }))
+        const desktopPoint = (x, yOffset) => ({ x: Math.round((position.x + x) * position.scale), y: Math.round((position.y + yOffset) * position.scale) })
+        if (htmlPage) {
+          const probeX = left + 12
+          const probeY = y + 8
+          await page.evaluate(() => {
+            window.fixturePointer = null
+            window.addEventListener('mousemove', (event) => { window.fixturePointer = { x: event.clientX, y: event.clientY } }, { once: true })
+          })
+          await moveMouse(desktopPoint(probeX, probeY), undefined, readerHandle, true)
+          const actual = await page.evaluate(() => window.fixturePointer)
+          if (actual) {
+            position.x += probeX - actual.x
+            position.y += probeY - actual.y
+          }
+        }
+        await moveMouse(desktopPoint(left, y), desktopPoint(right, y), readerHandle)
+      }
+
+      async function clickTranslationHint() {
+        let handle
+        for (let attempt = 0; attempt < 100 && !handle; attempt++) {
+          handle = await application.evaluate(({ BrowserWindow }) => {
+            const hint = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().endsWith('#selection') && window.isVisible())
+            return hint?.getNativeWindowHandle().readBigUInt64LE().toString()
+          })
+          if (!handle) await new Promise((r) => setTimeout(r, 60))
+        }
+        assert.ok(handle, 'Translation button is visible beside the selected text')
+        const hint = application.windows().find((win) => win.url().endsWith('#selection'))
+        await hint.getByRole('button', { name: '翻译' }).waitFor()
+        const opened = application.waitForEvent('window', { timeout: 12_000 })
+        void opened.catch(() => {})
+        await moveMouse(null, null, handle)
+        return opened.catch(async (error) => {
+          const windows = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => ({
+            view: window.webContents.getURL().split('#').at(-1), visible: window.isVisible(),
+          })))
+          throw new Error(`${error.message}\nWindow visibility after pressing Translate: ${JSON.stringify(windows)}`)
+        })
+      }
+
+      const beforeSelection = await application.evaluate(() => globalThis.smokeRequests.length)
+      const bounds = await page.locator('#passage').evaluate((element) => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        const { left, right, top, height } = range.getBoundingClientRect()
+        return { left, right, y: top + height / 2 }
+      })
+      await dragText(bounds.left - 14, bounds.right + 12, bounds.y)
+      assert.equal((await page.evaluate(() => String(window.getSelection()))).trim(), 'Practice makes perfect.')
+      assert.equal(await application.evaluate(() => globalThis.smokeRequests.length), beforeSelection)
+      const translation = await clickTranslationHint()
+      await translation.getByText('熟能生巧。', { exact: true }).waitFor()
+      const webSource = await application.evaluate(() => globalThis.smokeRequests.at(-1).input[0].content[0].text)
+      assert.equal(webSource, '选中的原文：\nPractice makes perfect.')
+      await translation.getByRole('button', { name: '复制' }).click()
+      assert.equal(await application.evaluate(() => globalThis.copiedTranslation), '熟能生巧。')
+      await translation.getByLabel('翻译目标语言').selectOption('日语')
+      await translation.getByRole('button', { name: '复制' }).waitFor()
+      const followup = translation.getByRole('textbox', { name: '输入你的问题' })
+      await followup.fill('这里的 makes 是什么词性？')
+      await followup.press('Enter')
+      await translation.getByText('这里的 makes 是什么词性？', { exact: true }).waitFor()
+      await translation.getByRole('button', { name: '停止生成' }).waitFor({ state: 'hidden' })
+      const textRequests = await application.evaluate(() => globalThis.smokeRequests.slice(-3))
+      assert.equal(textRequests.length, 3)
+      for (const { input } of textRequests) {
+        assert.deepEqual(input[0].content[0], { type: 'input_text', text: '选中的原文：\nPractice makes perfect.' })
+        assert.ok(!JSON.stringify(input).includes('input_image'))
+      }
+      assert.match(textRequests[1].input[0].content[1].text, /日语/)
+      assert.equal(textRequests[2].input.at(-1).content, '这里的 makes 是什么词性？')
+      await translation.getByRole('button', { name: '关闭问答' }).click().catch((error) => { if (!translation.isClosed()) throw error })
+      console.log('PASS Edge webpage selection only sends after clicking Translate, with language change, copy and follow-up')
+
+      const pdf = join(profile, 'ReadingFixture.pdf')
+      await writeFile(pdf, readingPdf(), 'ascii')
+      await page.goto(`${pathToFileURL(pdf).href}#zoom=100`)
+      readerHandle = await activateEdge('ReadingFixture')
+      await new Promise((r) => setTimeout(r, 1200))
+      const center = await page.evaluate(() => innerWidth / 2)
+      await dragText(center - 263, center + 172, 164, false)
+      const pdfTranslation = await clickTranslationHint()
+      await pdfTranslation.getByText('熟能生巧。', { exact: true }).waitFor()
+      const pdfText = await application.evaluate(() => globalThis.smokeRequests.at(-1).input[0].content[0].text)
+      assert.match(pdfText, /^选中的原文：\nPractice makes perfect\.?$/)
+      console.log('PASS Edge PDF text layer, selection hint and click to translate')
+
+      if (process.argv.includes('--live-reading')) {
+        await pdfTranslation.getByRole('button', { name: '关闭问答' }).click().catch((error) => { if (!pdfTranslation.isClosed()) throw error })
+        const nativeSettings = await application.browserWindow(settings)
+        await nativeSettings.evaluate((window) => window.show())
+        await settings.getByRole('button', { name: '移除已保存的 Key' }).click()
+        await settings.getByRole('button', { name: '移除已保存的 Key' }).waitFor({ state: 'hidden' })
+        assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).encryptedKey, undefined)
+        await nativeSettings.evaluate((window) => window.hide())
+        await page.goto('https://huggingface.co/', { waitUntil: 'domcontentloaded' })
+        const phrase = 'The AI community'
+        const heading = page.getByRole('heading', { name: /The AI community building the future/i })
+        await heading.scrollIntoViewIfNeeded()
+        await page.evaluate(() => { document.title = 'Screenshot AI Live Reading Fixture' })
+        readerHandle = await activateEdge('Screenshot AI Live Reading Fixture')
+        const wordBounds = await heading.evaluate((element, text) => {
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const start = node.textContent.indexOf(text)
+            if (start < 0) continue
+            const range = document.createRange()
+            range.setStart(node, start)
+            range.setEnd(node, start + text.length)
+            const { left, right, top, height } = range.getBoundingClientRect()
+            return { left, right, y: top + height / 2 }
+          }
+          throw new Error('Cannot locate the highlighted words on the Hugging Face homepage')
+        }, phrase)
+        const beforeLive = await application.evaluate(() => globalThis.smokeRequests.length)
+        for (let attempt = 0; attempt < 2; attempt++) {
+          readerHandle = await activateEdge('Screenshot AI Live Reading Fixture')
+          await dragText(wordBounds.left - 6, wordBounds.right + 3, wordBounds.y)
+          const selected = (await page.evaluate(() => String(window.getSelection()))).trim()
+          assert.ok(selected.startsWith(phrase), `Unexpected selected text: ${selected}`)
+          const prompt = await clickTranslationHint()
+          await prompt.getByText('配置 API Key 后即可使用', { exact: true }).waitFor()
+          await prompt.getByText('原文', { exact: true }).click()
+          await prompt.getByText(selected, { exact: true }).waitFor()
+          await prompt.getByRole('button', { name: '关闭问答' }).click().catch((error) => { if (!prompt.isClosed()) throw error })
+        }
+        assert.equal(await application.evaluate(() => globalThis.smokeRequests.length), beforeLive)
+        console.log('PASS repeated real Hugging Face homepage selections open the translation window without an API key')
+      }
+    }
+  } finally {
+    if (browser) await browser.close()
+    if (application) await application.close()
+    if (dirname(profile) === tempRoot && basename(profile).startsWith('screenshot-ai-smoke-')) {
+      await rm(profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 })
+    }
+  }
+}
+
+run().catch((error) => { console.error(error); process.exitCode = 1 })

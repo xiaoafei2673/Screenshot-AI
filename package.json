@@ -1,0 +1,72 @@
+{
+  "name": "screenshot-ai",
+  "version": "0.1.6",
+  "private": true,
+  "description": "A Windows screen capture and AI study assistant",
+  "main": "out/main/index.js",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "predev": "node scripts/build-selection-helper.cjs",
+    "dev": "electron-vite dev",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mts",
+    "test:desktop": "node tests/desktop-smoke.cjs",
+    "test:uninstall": "node tests/uninstall-smoke.cjs",
+    "build": "npm run typecheck && electron-vite build && node scripts/build-selection-helper.cjs",
+    "dist": "npm run build && electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "com.screenshotai.desktop",
+    "productName": "Screenshot AI",
+    "artifactName": "Screenshot-AI-${version}-${arch}-Setup.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "out/**/*",
+      "!out/windows-selection.exe",
+      "resources/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "icon": "resources/icon.ico",
+      "target": "nsis",
+      "extraResources": [
+        {
+          "from": "out/windows-selection.exe",
+          "to": "windows-selection.exe"
+        }
+      ]
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  },
+  "overrides": {
+    "katex": "$katex"
+  },
+  "dependencies": {
+    "katex": "^0.19.1",
+    "lucide-react": "^1.88.0",
+    "openai": "^7.71.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0"
+  }
+}
