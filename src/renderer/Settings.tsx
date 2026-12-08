@@ -17,6 +17,8 @@ type ModelDraft = { model: string; baseUrl: string; apiKey: string }
 type Status = { text: string; error?: boolean }
 const defaultDraft: ModelDraft = { model: defaultModel, baseUrl: defaultBaseUrl, apiKey: '' }
 const updateActions = { install: '立即更新', download: '下载安装包', release: '查看发布页' } as const
+const updateHints = { install: '下载完成后会退出应用并开始安装', download: '在浏览器中打开安装包下载链接',
+  release: '暂时无法校验安装包。可重试检查更新，或打开发布页手动下载。' } as const
 
 export function Settings() {
   const [settings, setSettings] = useState<SettingsState>()
@@ -348,7 +350,7 @@ export function Settings() {
               {!updateResult.ok ? <span className="problem">{updateResult.message}</span>
                 : updateResult.status === 'current' ? <span>当前已是最新版本。</span>
                   : <><span>发现新版本 v{updateResult.version}</span><button type="button" className="text-button" disabled={openingUpdate || uninstalling}
-                    title={updateResult.action === 'install' ? '下载完成后会退出应用并开始安装' : undefined}
+                    title={updateHints[updateResult.action]}
                     onClick={() => void openUpdate()}>{updateActions[updateResult.action]}</button></>}
             </div>}
             {installingUpdate && <div className="update-status">

@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { checkLatestRelease, discardInstaller, downloadInstaller } from '../src/main/updates.ts'
 
 const release = 'https://github.com/xiaoafei2673/Screenshot-AI/releases'
@@ -23,10 +24,13 @@ test('accepts the official release asset and compares versions numerically', asy
 })
 
 test('after API rate limiting, reads the digest for the exact installer from the public release', async ({ mock }) => {
-  const fetch = mock.method(globalThis, 'fetch', async (input: string) => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  mock.method(AbortSignal, 'timeout', (milliseconds: number) => timeout(milliseconds / 100))
+  const fetch = mock.method(globalThis, 'fetch', async (input: string, { signal }: RequestInit) => {
     if (input.startsWith('https://api.github.com/')) return new Response(null, { status: 403 })
     if (input === `${release}/latest`) return Response.redirect(`${release}/tag/${tag}`)
     assert.equal(input, `${release}/expanded_assets/${tag}`)
+    await delay(65, undefined, { signal: signal ?? undefined })
     return new Response(`<ul>
       <li><a href="/example.exe">Other</a><clipboard-copy value="sha256:${'a'.repeat(64)}"></clipboard-copy></li>
       <li><a href="${new URL(url).pathname}">Installer</a><clipboard-copy value="sha256:${sha256}"></clipboard-copy></li>

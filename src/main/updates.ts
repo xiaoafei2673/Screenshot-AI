@@ -11,6 +11,7 @@ const releasesPage = `https://github.com/${repo}/releases`
 const latestApi = `https://api.github.com/repos/${repo}/releases/latest`
 const versionPattern = /^v?(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/
 const hashPattern = /^sha256:([a-f0-9]{64})$/
+const publicLookupTimeout = 15_000
 const maxInstallerSize = 512 * 1024 * 1024
 const assetOrigins = new Set(['https://github.com', 'https://release-assets.githubusercontent.com', 'https://objects.githubusercontent.com'])
 
@@ -46,7 +47,7 @@ async function latestRelease(): Promise<{ tag: string; assets?: unknown[] }> {
   } catch {
     // The public release page can still resolve the version when the API is unreachable or rate-limited.
   }
-  const response = await fetch(`${releasesPage}/latest`, { redirect: 'manual', signal: AbortSignal.timeout(5000) })
+  const response = await fetch(`${releasesPage}/latest`, { redirect: 'manual', signal: AbortSignal.timeout(publicLookupTimeout) })
   const location = response.headers.get('location')
   if (response.status < 300 || response.status >= 400 || !location) throw new Error('Release lookup failed')
   const tagUrl = new URL(location, releasesPage)
@@ -61,7 +62,7 @@ async function latestRelease(): Promise<{ tag: string; assets?: unknown[] }> {
 async function publicAssetHash(tag: string, download: string): Promise<string | undefined> {
   try {
     const response = await fetch(`${releasesPage}/expanded_assets/${tag}`, {
-      redirect: 'error', signal: AbortSignal.timeout(5000),
+      redirect: 'error', signal: AbortSignal.timeout(publicLookupTimeout),
     })
     if (!response.ok) return
     // Bind the digest to the list item that contains this installer's exact download URL.
