@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { checkLatestRelease, discardInstaller, downloadInstaller } from '../src/main/updates.ts'
+import type { UpdateProgress } from '../src/shared/contract.ts'
 
 const release = 'https://github.com/xiaoafei2673/Screenshot-AI/releases'
 const tag = 'v2.0.2'
@@ -51,18 +52,25 @@ test('keeps the release page as a fallback when the installer digest is unavaila
 test('writes a verified installer, reports progress and removes failed downloads', async (context) => {
   const cache = await mkdtemp(join(tmpdir(), 'screenshot-ai-update-test-'))
   context.after(() => discardInstaller(join(cache, 'placeholder'), cache))
-  const headers = { 'content-length': String(payload.length) }
+  let headers: HeadersInit = { 'content-length': String(payload.length) }
   let body = payload
   let redirect = 'https://release-assets.githubusercontent.com/update.exe'
   const fetch = context.mock.method(globalThis, 'fetch', async (input: URL) => input.href === url
     ? Response.redirect(redirect)
     : new Response(new Uint8Array(body), { headers }))
   const installer = { name, url, size: payload.length, sha256 }
-  const progress: Array<number | undefined> = []
-  const path = await downloadInstaller(installer, cache, (percent) => progress.push(percent))
+  const progress: UpdateProgress[] = []
+  const path = await downloadInstaller(installer, cache, (update) => progress.push(update))
   assert.deepEqual(await readFile(path), payload)
-  assert.deepEqual(progress, [0, 99, 100])
+  assert.deepEqual(progress, [{ percent: 0 }, { percent: 99 }, { percent: 100 }])
   await discardInstaller(path, dirname(path))
+
+  headers = {}
+  const unknownSizeProgress: UpdateProgress[] = []
+  const unknownSizePath = await downloadInstaller({ ...installer, size: undefined }, cache, (update) => unknownSizeProgress.push(update))
+  assert.deepEqual(unknownSizeProgress, [{ receivedBytes: 0 }, { receivedBytes: payload.length }, { percent: 100 }])
+  await discardInstaller(unknownSizePath, dirname(unknownSizePath))
+  headers = { 'content-length': String(payload.length) }
 
   body = Buffer.alloc(payload.length)
   await assert.rejects(downloadInstaller(installer, cache, () => {}), /integrity/)

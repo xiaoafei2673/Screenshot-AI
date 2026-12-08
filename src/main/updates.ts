@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
+import type { UpdateProgress } from '../shared/contract'
 
 const repo = 'xiaoafei2673/Screenshot-AI'
 const releasesPage = `https://github.com/${repo}/releases`
@@ -113,7 +114,7 @@ async function getInstaller(url: string): Promise<Response> {
   throw new Error('Installer download failed')
 }
 
-export async function downloadInstaller(installer: Installer, cache: string, progress: (percent?: number) => void): Promise<string> {
+export async function downloadInstaller(installer: Installer, cache: string, progress: (update: UpdateProgress) => void): Promise<string> {
   await mkdir(cache, { recursive: true })
   const directory = await mkdtemp(join(cache, 'update-'))
   const path = join(directory, installer.name)
@@ -130,6 +131,7 @@ export async function downloadInstaller(installer: Installer, cache: string, pro
     const hash = createHash('sha256')
     let bytes = 0
     let lastPercent = 0
+    let lastReportedBytes = 0
     const verify = new Transform({
       transform(chunk: Buffer, _encoding, done) {
         bytes += chunk.length
@@ -142,18 +144,21 @@ export async function downloadInstaller(installer: Installer, cache: string, pro
           const percent = Math.min(99, Math.floor(bytes * 100 / expectedSize))
           if (percent > lastPercent) {
             lastPercent = percent
-            progress(percent)
+            progress({ percent })
           }
+        } else if (!lastReportedBytes || bytes - lastReportedBytes >= 1024 * 1024) {
+          lastReportedBytes = bytes
+          progress({ receivedBytes: bytes })
         }
         done(null, chunk)
       },
     })
-    progress(expectedSize ? 0 : undefined)
+    progress(expectedSize === undefined ? { receivedBytes: 0 } : { percent: 0 })
     await pipeline(Readable.fromWeb(response.body as ReadableStream<Uint8Array>), verify, createWriteStream(path, { flags: 'wx' }))
     if ((expectedSize !== undefined && bytes !== expectedSize) || hash.digest('hex') !== installer.sha256) {
       throw new Error('Installer integrity check failed')
     }
-    progress(100)
+    progress({ percent: 100 })
     return path
   } catch (error) {
     await discardInstaller(path, directory)

@@ -657,8 +657,8 @@ async function openUpdate(sender: WebContents, available: AvailableUpdate): Prom
   }
   let path: string | undefined
   try {
-    path = await downloadInstaller(available.installer, updatesCache(), (percent) => {
-      if (!sender.isDestroyed()) sender.send(channels.updateProgress, { percent })
+    path = await downloadInstaller(available.installer, updatesCache(), (progress) => {
+      if (!sender.isDestroyed()) sender.send(channels.updateProgress, progress)
     })
     await runInstaller(path, ['--updated'])
     app.quit()

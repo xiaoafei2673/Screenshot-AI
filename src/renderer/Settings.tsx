@@ -51,6 +51,8 @@ export function Settings() {
   const mode = settings?.mode ?? 'normal'
   const shortcut = settings?.shortcut ?? defaultShortcut
   const installingUpdate = openingUpdate && updateResult?.ok && updateResult.status === 'available' && updateResult.action === 'install'
+  const updatePercent = updateProgress && 'percent' in updateProgress ? updateProgress.percent : undefined
+  const updateBytes = updateProgress && 'receivedBytes' in updateProgress ? updateProgress.receivedBytes : undefined
 
   useEffect(() => window.desktop.onUpdateProgress(setUpdateProgress), [])
 
@@ -353,10 +355,10 @@ export function Settings() {
                     title={updateHints[updateResult.action]}
                     onClick={() => void openUpdate()}>{updateActions[updateResult.action]}</button></>}
             </div>}
-            {installingUpdate && <div className="update-status">
-              {updateProgress?.percent !== 100 && <progress aria-label="更新下载进度" max={100} value={updateProgress?.percent} />}
-              <span role="status">{updateProgress?.percent === 100 ? '校验通过，正在启动安装…'
-                : updateProgress?.percent !== undefined ? `正在下载 ${updateProgress.percent}%` : '正在下载…'}</span>
+            {installingUpdate && <div className="update-status update-progress">
+              <progress aria-label="更新下载进度" max={100} value={updateBytes === undefined ? updatePercent ?? 0 : undefined} />
+              <span>{updatePercent === 100 ? '校验通过，正在启动安装…' : updatePercent !== undefined ? `正在下载 ${updatePercent}%`
+                : updateBytes === undefined ? '正在连接下载…' : `已下载 ${(updateBytes / 1_000_000).toFixed(1)} MB`}</span>
             </div>}
             {updateOpenError && <p className="update-status problem" role="alert">{updateOpenError}</p>}
           </div>

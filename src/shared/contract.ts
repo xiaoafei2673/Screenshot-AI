@@ -24,7 +24,7 @@ export type Reply = { ok: true } | { ok: false; message: string }
 export type UpdateReply = Extract<Reply, { ok: false }> |
   { ok: true; status: 'current' } |
   { ok: true; status: 'available'; version: string; action: 'install' | 'download' | 'release' }
-export type UpdateProgress = { percent?: number }
+export type UpdateProgress = { percent: number } | { receivedBytes: number }
 export type ModeReply = ({ ok: true } & Pick<Settings, 'mode' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ShortcutReply = ({ ok: true } & Pick<Settings, 'shortcut' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ModelSettingsReply = ({ ok: true } & Pick<Settings, 'model' | 'baseUrl' | 'hasApiKey'>) | Extract<Reply, { ok: false }>

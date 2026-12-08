@@ -156,7 +156,11 @@ kbd { border: 1px solid var(--control-border); border-radius: 7px; font: inherit
 .update-control, .update-status { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 12px; }
 .update-control .muted, .update-status { font-size: 12px; }
 .update-status { grid-column: 2; color: var(--muted); }
-.update-status progress { width: 110px; height: 7px; accent-color: var(--accent); }
+.update-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: min(320px, 100%); justify-self: end; min-height: 24px; }
+.update-progress progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.update-progress progress[value] { appearance: none; }
+.update-progress progress[value]::-webkit-progress-bar { border-radius: 999px; background: var(--accent-soft); }
+.update-progress progress[value]::-webkit-progress-value { border-radius: 999px; background: var(--accent); }
 .startup-toggle { display: flex; align-items: center; width: 43px; height: 23px; padding: 2px; border-radius: 14px; border: 0; background: var(--control-border); }
 .startup-toggle[aria-checked='true'] { justify-content: flex-end; background: var(--accent); }
 .startup-toggle span { width: 19px; height: 19px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #14243d38; }
