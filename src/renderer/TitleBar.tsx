@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react'
-import { Copy, Minus, Scan, Sparkle, Square, X } from 'lucide-react'
+import { Copy, Minus, RefreshCw, Scan, Sparkle, Square, X } from 'lucide-react'
 
 function BrandMark() {
   return <span className="brand-icon" aria-hidden="true"><Scan /><Sparkle /></span>
 }
 
-export function TitleBar({ chat = false, onClose }: { chat?: boolean; onClose?: () => void }) {
+export function TitleBar({ chat = false, onClose, onShowChat }: { chat?: boolean; onClose?: () => void; onShowChat?: () => void }) {
   const [maximized, setMaximized] = useState(false)
   useEffect(() => window.desktop.onWindowMaximized(setMaximized), [])
+  const switchLabel = chat ? '打开设置' : '返回问答'
 
   return <header className="titlebar">
-    {chat
-      ? <button type="button" className="title-brand" onClick={() => window.desktop.openSettings()} aria-label="打开设置" title="打开设置"><BrandMark /> Screenshot AI</button>
-      : <span className="title-brand"><BrandMark /> Screenshot AI</span>}
+    <div className="title-heading">
+      <span className="title-brand"><BrandMark /><span>Screenshot AI</span></span>
+      <button type="button" className="title-view-switch" onClick={chat ? () => window.desktop.openSettings() : onShowChat}
+        aria-label={switchLabel} data-hint={switchLabel}><RefreshCw size={19} aria-hidden="true" /></button>
+    </div>
     <div className="title-actions">
       <button type="button" onClick={() => window.desktop.windowAction('minimize')} aria-label="最小化" title="最小化"><Minus size={16} /></button>
       <button type="button" onClick={() => window.desktop.windowAction('maximize')} aria-label={maximized ? '还原窗口' : '最大化'} title={maximized ? '还原窗口' : '最大化'}>

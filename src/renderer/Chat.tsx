@@ -211,7 +211,7 @@ function ConversationPanel({ info, inactive, input }: { info: ChatInfo; inactive
       {isEmpty && <div className="new-chat-empty">
         <span className="empty-capture-icon" aria-hidden="true"><Scan size={70} /><ImagePlus size={35} /></span>
         <button type="button" className="primary-button" onClick={() => window.desktop.captureInChat()}>截图提问</button>
-        {info.mode !== 'translate' && <span>{info.shortcut.split('+').join(' + ')}</span>}
+        <span>{info.shortcut.split('+').join(' + ')}</span>
       </div>}
       {turns.filter((turn) => !turn.language).map((turn, index) => <article className="turn" key={index}>
         <Question text={turn.question} images={turn.images} preview={setPreviewImage} />

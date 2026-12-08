@@ -1,17 +1,17 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Eye, EyeOff, Keyboard, Monitor, Sparkle, Sunrise } from 'lucide-react'
-import type { Mode, Settings as SettingsState, Theme } from '../shared/contract'
+import type { Mode, Settings as SettingsState, Theme, UpdateReply } from '../shared/contract'
 import { defaultBaseUrl, defaultModel, defaultShortcut, modes } from '../shared/contract'
 import { shortcutFromKey } from '../shared/shortcut'
 import { TitleBar } from './TitleBar'
 
 const themeOptions: { value: Theme; label: string }[] = [
   { value: 'glacier', label: '冰川蓝' }, { value: 'mint', label: '薄荷绿' }, { value: 'lilac', label: '浅丁香紫' },
+  { value: 'cloud', label: '云雾白' },
 ]
 const modeOptions: Record<Mode, { label: string; detail: string }> = {
-  normal: { label: '正常模式', detail: '框选区域后手动提问' },
-  study: { label: '学习模式', detail: '按快捷键发送鼠标所在屏幕的完整截图，自动请 AI 讲解' },
-  translate: { label: '翻译模式', detail: '在网页或 PDF 中划词，点击选区旁的「翻译」' },
+  normal: { label: '截图提问', detail: '框选区域后手动提问' },
+  study: { label: '学习模式', detail: '按快捷键截当前屏幕并自动提问' },
 }
 type ModelDraft = { model: string; baseUrl: string; apiKey: string }
 type Status = { text: string; error?: boolean }
@@ -30,7 +30,13 @@ export function Settings() {
   const [changingStartup, setChangingStartup] = useState(false)
   const [uninstalling, setUninstalling] = useState(false)
   const [changingMode, setChangingMode] = useState(false)
+  const [changingTranslation, setChangingTranslation] = useState(false)
   const [modeError, setModeError] = useState('')
+  const [translationError, setTranslationError] = useState('')
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [openingUpdate, setOpeningUpdate] = useState(false)
+  const [updateResult, setUpdateResult] = useState<UpdateReply>()
+  const [updateOpenError, setUpdateOpenError] = useState('')
   const keyInput = useRef<HTMLInputElement>(null)
   const currentDraft = useRef(defaultDraft)
   const savedDraft = useRef(defaultDraft)
@@ -113,6 +119,43 @@ export function Settings() {
     window.desktop.windowAction('close')
   }
 
+  async function showChat() {
+    await applyModel()
+    window.desktop.showChat()
+  }
+
+  async function toggleTranslation() {
+    if (!settings || changingTranslation) return
+    const enabled = !settings.translationEnabled
+    setChangingTranslation(true)
+    setTranslationError('')
+    try {
+      const reply = await window.desktop.setTranslationEnabled(enabled)
+      if (reply.ok) setSettings((current) => current && { ...current, translationEnabled: enabled })
+      else setTranslationError(reply.message)
+    } catch { setTranslationError('无法修改划词翻译设置。') }
+    finally { setChangingTranslation(false) }
+  }
+
+  async function checkUpdate() {
+    setCheckingUpdate(true)
+    setUpdateResult(undefined)
+    setUpdateOpenError('')
+    try { setUpdateResult(await window.desktop.checkUpdate()) }
+    catch { setUpdateResult({ ok: false, message: '无法检查更新，请重试。' }) }
+    finally { setCheckingUpdate(false) }
+  }
+
+  async function openUpdate() {
+    setOpeningUpdate(true)
+    setUpdateOpenError('')
+    try {
+      const reply = await window.desktop.openUpdate()
+      if (!reply.ok) setUpdateOpenError(reply.message)
+    } catch { setUpdateOpenError('无法打开更新链接，请重试。') }
+    finally { setOpeningUpdate(false) }
+  }
+
   async function changeMode(next: Mode) {
     if (!settings || changingMode || next === mode) return
     setChangingMode(true)
@@ -176,7 +219,7 @@ export function Settings() {
   }
 
   return <div className="app-window settings-view">
-    <TitleBar onClose={() => void closeSettings()} />
+    <TitleBar onClose={() => void closeSettings()} onShowChat={() => void showChat()} />
     <main className="settings-scroll">
       <div className="settings-form" onKeyDown={(event) => {
         if (event.key === 'Enter' && (event.target as HTMLElement).matches('.settings-model input') && !event.nativeEvent.isComposing) {
@@ -186,18 +229,18 @@ export function Settings() {
       }}>
         <h1>设置</h1>
 
-        <section className="settings-section" aria-labelledby="shortcuts-title">
+        <section className="settings-section capture-config" aria-labelledby="shortcuts-title">
           <h2 id="shortcuts-title"><Keyboard /> 模式与快捷键</h2>
           <div className="setting-row">
-            <span id="mode-label">工作模式</span>
+            <span id="mode-label">截图模式</span>
             <div className="theme-control mode-control" role="group" aria-labelledby="mode-label" aria-describedby="mode-detail">
               {modes.map((value) => <button key={value} type="button" aria-pressed={mode === value} disabled={!settings || changingMode}
                 onClick={() => void changeMode(value)}>{modeOptions[value].label}</button>)}
             </div>
-            <p className="mode-detail" id="mode-detail">{modeOptions[mode].detail} · 点击模式即生效</p>
+            <p className="mode-detail" id="mode-detail">{modeOptions[mode].detail}</p>
           </div>
           {modeError && <p className="setting-note problem" role="alert">{modeError}</p>}
-          {mode !== 'translate' && <div className="setting-row">
+          <div className="setting-row shortcut-setting">
             <span>全局快捷键</span>
             <div className="shortcut-control">
               <div className="key-combination" aria-label={`当前快捷键 ${shortcut}`}>
@@ -213,10 +256,17 @@ export function Settings() {
                   if (next) void changeShortcut(next)
                 }}>{recording ? '按下组合键' : '修改'}</button>
             </div>
-          </div>}
-          {settings && settings.mode !== 'translate' && !settings.shortcutActive && <p className="setting-note problem">当前快捷键未注册，可以修改或从托盘截图。</p>}
+          </div>
+          {settings && !settings.shortcutActive && <p className="setting-note problem">当前快捷键未注册，可以修改或从托盘截图。</p>}
           {shortcutStatus && <p className="setting-note problem" role="alert">{shortcutStatus.text}</p>}
           {recording && <p className="setting-note">使用 Ctrl 或 Alt 搭配字母、数字或 F1 到 F12。</p>}
+          <div className="setting-row translation-setting">
+            <div><span id="translation-label">划词翻译</span><p className="setting-description" id="translation-detail">选中文字后显示「翻译」按钮</p></div>
+            <div className="startup-control"><button type="button" className="startup-toggle" role="switch"
+              aria-labelledby="translation-label" aria-describedby="translation-detail" aria-checked={settings?.translationEnabled ?? false}
+              disabled={!settings || changingTranslation} onClick={() => void toggleTranslation()}><span /></button></div>
+          </div>
+          {translationError && <p className="setting-note problem" role="alert">{translationError}</p>}
         </section>
 
         <section className="settings-section" aria-labelledby="theme-title">
@@ -276,6 +326,21 @@ export function Settings() {
             </div>
           </div>
           <div className="setting-row"><span>系统托盘</span><span className="setting-value muted">已启用</span></div>
+          <div className="setting-row">
+            <span>软件更新</span>
+            <div className="update-control">
+              {settings && <span className="muted">当前版本 v{settings.version}</span>}
+              <button type="button" className="text-button" disabled={!settings || checkingUpdate || openingUpdate}
+                onClick={() => void checkUpdate()}>{checkingUpdate ? '检查中…' : '检查更新'}</button>
+            </div>
+            {updateResult && <div className="update-status" role="status">
+              {!updateResult.ok ? <span className="problem">{updateResult.message}</span>
+                : updateResult.status === 'current' ? <span>当前已是最新版本。</span>
+                  : <><span>发现新版本 v{updateResult.version}</span><button type="button" className="text-button" disabled={openingUpdate}
+                    onClick={() => void openUpdate()}>{updateResult.hasInstaller ? '下载安装包' : '查看发布页'}</button></>}
+            </div>}
+            {updateOpenError && <p className="update-status problem" role="alert">{updateOpenError}</p>}
+          </div>
           <div className="setting-row"><span>卸载应用</span><button type="button" className="text-button danger" disabled={uninstalling} title="启动 Screenshot AI 的卸载程序" onClick={() => void uninstall()}>卸载</button></div>
           {systemStatus && <p className="setting-note problem" role="alert">{systemStatus.text}</p>}
         </section>

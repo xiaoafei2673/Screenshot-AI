@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray } from 'electron'
 import type { Display, NativeImage, Point, WebContents } from 'electron'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -6,7 +6,7 @@ import { lstatSync } from 'node:fs'
 import { join, parse } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { channels, languages, modes, studyQuestion, themes } from '../shared/contract'
-import type { ChatInfo, Conversation, DeleteHistoryReply, Language, Mode, ModeReply, ModelSettingsReply, ModelSettingsUpdate, PendingTurn, Rect, Reply, Screenshot, Selection, Settings, ShortcutReply, Theme, Turn, WindowAction } from '../shared/contract'
+import type { ChatInfo, Conversation, Language, Mode, ModeReply, ModelSettingsReply, ModelSettingsUpdate, PendingTurn, Rect, Reply, Screenshot, Selection, Settings, ShortcutReply, Theme, Turn, UpdateReply, WindowAction } from '../shared/contract'
 import { pixelCrop, placeChat } from '../shared/geometry'
 import { isShortcut } from '../shared/shortcut'
 import { deleteConversation, listConversations, readConversation, saveConversation } from './history'
@@ -15,6 +15,8 @@ import { getApiKey, normalizeBaseUrl, readSettings, writeSettings } from './sett
 import type { SavedSettings } from './settings'
 import { watchSelections } from './selection'
 import type { SelectionResult } from './selection'
+import { checkLatestRelease } from './updates'
+import type { AvailableUpdate } from './updates'
 
 type Overlay = { window: BrowserWindow; mounted: boolean }
 type Capture = {
@@ -24,6 +26,7 @@ type Capture = {
 type Chat = Conversation & {
   queued: Screenshot[]; pending?: PendingTurn; request?: AbortController; autoTranslate?: boolean; storageError?: string;
 }
+type ChatView = { chat: Chat; window?: BrowserWindow }
 
 function newConversation(source?: string): Chat {
   return { id: randomUUID(), updatedAt: Date.now(), source, turns: [], queued: [], autoTranslate: !!source }
@@ -37,8 +40,11 @@ let registeredShortcut: string | undefined
 let capture: Capture | undefined
 let captureId = 0
 const overlayWindows = new Map<number, Overlay>()
-let chat = newConversation()
-let chatWindow: BrowserWindow | undefined
+const captureView: ChatView = { chat: newConversation() }
+const translationView: ChatView = { chat: newConversation() }
+const chatViews = [captureView, translationView]
+let settingsReturn: ChatView | undefined
+let update: AvailableUpdate | undefined
 let requestId = 0
 let runningMode = false
 let stopSelectionWatch: (() => void) | undefined
@@ -52,7 +58,8 @@ const canStartAtLogin = app.isPackaged && process.platform === 'win32'
 function settings(): Settings {
   return {
     shortcut: saved.shortcut, model: saved.model, shortcutActive: registeredShortcut === saved.shortcut, hasApiKey: !!getApiKey(saved),
-    theme: saved.theme, mode: saved.mode, baseUrl: saved.baseUrl, canStartAtLogin,
+    theme: saved.theme, mode: saved.mode, translationEnabled: saved.translationEnabled,
+    baseUrl: saved.baseUrl, canStartAtLogin, version: app.getVersion(),
     startAtLogin: canStartAtLogin && app.getLoginItemSettings().openAtLogin,
   }
 }
@@ -93,14 +100,16 @@ function windowFor(view: 'settings' | 'capture' | 'chat' | 'selection', bounds: 
 function openSettings(): void {
   dismissSelectionHint()
   if (capture) endCapture(capture, true)
+  for (const view of chatViews) view.window?.hide()
   if (settingsWindow) {
+    if (settingsWindow.isMinimized()) settingsWindow.restore()
     settingsWindow.show()
     settingsWindow.focus()
     return
   }
   const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   const width = Math.min(1024, workArea.width)
-  const height = Math.min(746, workArea.height)
+  const height = Math.min(828, workArea.height)
   const window = windowFor('settings', {
     width, height, x: workArea.x + Math.round((workArea.width - width) / 2),
     y: workArea.y + Math.round((workArea.height - height) / 2),
@@ -108,7 +117,12 @@ function openSettings(): void {
   settingsWindow = window
   window.setMinimumSize(Math.min(480, width), Math.min(460, height))
   window.once('ready-to-show', () => window.show())
-  window.on('closed', () => { settingsWindow = undefined })
+  window.on('closed', () => {
+    settingsWindow = undefined
+    const previous = settingsReturn
+    settingsReturn = undefined
+    if (!capture && !runningMode) previous?.window?.show()
+  })
 }
 
 function endCapture(current: Capture, restore: boolean): void {
@@ -168,7 +182,8 @@ function sendFrame(current: Capture, overlay: Overlay): void {
 }
 
 function pauseOwnWindows(): BrowserWindow[] {
-  const windows = [settingsWindow, chatWindow].filter((window): window is BrowserWindow => !!window?.isVisible() && !window.isMinimized())
+  const windows = [settingsWindow, ...chatViews.map((view) => view.window)]
+    .filter((window): window is BrowserWindow => !!window?.isVisible() && !window.isMinimized())
   for (const window of windows) window.hide()
   return windows
 }
@@ -267,29 +282,30 @@ function finishSelection(sender: WebContents, id: number, selection: Selection):
   return { ok: true }
 }
 
-function chatInfo(): ChatInfo {
+function chatInfo(chat: Chat): ChatInfo {
   const { id, updatedAt, source, turns, queued, pending, storageError } = chat
   return { id, updatedAt, source, turns, queued, pending, storageError,
     hasApiKey: !!getApiKey(saved), shortcut: saved.shortcut, mode: saved.mode }
 }
 
-function publishChat(): void {
-  chatWindow?.webContents.send(channels.chatChanged, chatInfo())
+function publishChat(view: ChatView): void {
+  view.window?.webContents.send(channels.chatChanged, chatInfo(view.chat))
 }
 
-function switchChat(next: Chat): void {
-  chat.request?.abort()
-  chat = next
-  publishChat()
+function switchChat(view: ChatView, next: Chat): void {
+  view.chat.request?.abort()
+  view.chat = next
+  publishChat(view)
 }
 
-function openChat(bounds?: Rect, move = false): void {
+function openChat(view: ChatView, bounds?: Rect, move = false): void {
   settingsWindow?.hide()
-  if (chatWindow) {
-    if (move && bounds && !chatWindow.isMaximized()) chatWindow.setBounds(bounds)
-    if (chatWindow.isMinimized()) chatWindow.restore()
-    chatWindow.show()
-    chatWindow.focus()
+  settingsReturn = undefined
+  if (view.window) {
+    if (move && bounds && !view.window.isMaximized()) view.window.setBounds(bounds)
+    if (view.window.isMinimized()) view.window.restore()
+    view.window.show()
+    view.window.focus()
     return
   }
   if (!bounds) {
@@ -297,25 +313,25 @@ function openChat(bounds?: Rect, move = false): void {
     bounds = placeChat(workArea, workArea)
   }
   const window = windowFor('chat', bounds)
-  chatWindow = window
+  view.window = window
   window.setMinimumSize(Math.min(320, bounds.width), Math.min(270, bounds.height))
   window.once('ready-to-show', () => window.show())
   window.on('closed', () => {
-    if (chatWindow !== window) return
-    chatWindow = undefined
-    chat.request?.abort()
+    if (view.window !== window) return
+    view.window = undefined
+    view.chat.request?.abort()
   })
 }
 
 function openScreenshot(image: Omit<Screenshot, 'id'>, bounds: Rect): void {
-  if (chat.source) switchChat(newConversation())
-  chat.queued.push({ id: randomUUID(), ...image })
-  openChat(bounds)
-  publishChat()
-  startAutomaticAnswer()
+  captureView.chat.queued.push({ id: randomUUID(), ...image })
+  openChat(captureView, bounds)
+  publishChat(captureView)
+  startAutomaticAnswer(captureView)
 }
 
 async function studyScreen(): Promise<void> {
+  dismissSelectionHint()
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   const restore = pauseOwnWindows()
   try {
@@ -364,7 +380,7 @@ function selectionPoint(event: SelectionResult): Point {
 }
 
 function showSelectionHint(source: SelectionResult): void {
-  if (saved.mode !== 'translate' || capture || source.status !== 'ok' || !source.text?.trim()) return
+  if (!saved.translationEnabled || capture || runningMode || source.status !== 'ok' || !source.text?.trim()) return
   const point = selectionPoint(source)
   const { workArea } = screen.getDisplayNearestPoint(point)
   const window = prepareSelectionWindow()
@@ -383,7 +399,7 @@ function showSelectionHint(source: SelectionResult): void {
 }
 
 function updateSelectionWatch(): void {
-  if (saved.mode !== 'translate') {
+  if (!saved.translationEnabled) {
     stopSelectionWatch?.()
     stopSelectionWatch = undefined
     dismissSelectionHint()
@@ -407,13 +423,13 @@ function openTranslation(text: string, point: Point): void {
   const x = Math.max(workArea.x, Math.min(point.x - 56, workArea.x + workArea.width - width))
   const y = Math.max(workArea.y, Math.min(point.y + 12 + height <= workArea.y + workArea.height ? point.y + 12 : point.y - height - 12,
     workArea.y + workArea.height - height))
-  switchChat(newConversation(text))
-  openChat({ x, y, width, height }, true)
-  startAutomaticAnswer()
+  switchChat(translationView, newConversation(text))
+  openChat(translationView, { x, y, width, height }, true)
+  startAutomaticAnswer(translationView)
 }
 
 async function runShortcut(): Promise<void> {
-  if (capture || runningMode || saved.mode === 'translate') return
+  if (capture || runningMode) return
   if (saved.mode === 'normal') { await beginCapture(); return }
   runningMode = true
   try {
@@ -423,24 +439,27 @@ async function runShortcut(): Promise<void> {
   }
 }
 
-function startAutomaticAnswer(): void {
-  if (!chatWindow || chat.pending || !getApiKey(saved)) return
+function startAutomaticAnswer(view: ChatView): void {
+  const { chat, window } = view
+  if (!window || chat.pending || !getApiKey(saved)) return
   if (chat.autoTranslate) {
     const language = languages[0]
-    startAnswer(chat, { question: translationQuestion(language), language })
+    startAnswer(view, { question: translationQuestion(language), language })
     return
   }
   const image = chat.queued.find((item) => item.auto)
-  if (image) startAnswer(chat, { question: studyQuestion, images: [image] }, chat.queued.filter((item) => item !== image))
+  if (image) startAnswer(view, { question: studyQuestion, images: [image] }, chat.queued.filter((item) => item !== image))
 }
 
-function ask(session: Chat, question: string): Reply {
+function ask(view: ChatView, question: string): Reply {
   if (typeof question !== 'string') return { ok: false, message: '请输入问题。' }
+  const { chat: session } = view
   const images = [...(session.pending?.images ?? []), ...session.queued]
-  return startAnswer(session, { question: question.trim(), images }, [])
+  return startAnswer(view, { question: question.trim(), images }, [])
 }
 
-function startAnswer(session: Chat, turn: Omit<Turn, 'answer'>, queued = session.queued): Reply {
+function startAnswer(view: ChatView, turn: Omit<Turn, 'answer'>, queued = view.chat.queued): Reply {
+  const { chat: session } = view
   if (session.request) return { ok: false, message: '正在生成回答。' }
   if (!turn.question || turn.question.length > 4000) {
     return { ok: false, message: '请输入 1 到 4000 字的问题。' }
@@ -456,14 +475,14 @@ function startAnswer(session: Chat, turn: Omit<Turn, 'answer'>, queued = session
   session.queued = queued
   session.pending = pending
   session.request = controller
-  publishChat()
+  publishChat(view)
 
   void (async () => {
     try {
       const answer = await streamAnswer({ apiKey, baseUrl }, request, AbortSignal.any([controller.signal, timeout]), (text) => {
         if (controller.signal.aborted) return
         pending.answer += text
-        if (chat === session) chatWindow?.webContents.send(channels.answer, { requestId: pending.requestId, text })
+        if (view.chat === session) view.window?.webContents.send(channels.answer, { requestId: pending.requestId, text })
       })
       controller.signal.throwIfAborted()
       session.turns = turn.language ? [{ ...turn, answer }] : [...session.turns, { ...turn, answer }]
@@ -482,9 +501,9 @@ function startAnswer(session: Chat, turn: Omit<Turn, 'answer'>, queued = session
       pending.running = false
     } finally {
       session.request = undefined
-      if (chat === session) {
-        publishChat()
-        startAutomaticAnswer()
+      if (view.chat === session) {
+        publishChat(view)
+        startAutomaticAnswer(view)
       }
     }
   })()
@@ -492,31 +511,42 @@ function startAnswer(session: Chat, turn: Omit<Turn, 'answer'>, queued = session
 }
 
 function commitShortcutSettings(next: SavedSettings): Reply {
-  const nextShortcut = next.mode === 'translate' ? undefined : next.shortcut
+  const nextShortcut = next.shortcut
   const previousShortcut = registeredShortcut
-  if (nextShortcut && previousShortcut !== nextShortcut && !globalShortcut.register(nextShortcut, () => void runShortcut())) {
+  if (previousShortcut !== nextShortcut && !globalShortcut.register(nextShortcut, () => void runShortcut())) {
     return { ok: false, message: '此快捷键已被占用或系统无法注册，请换一组。' }
   }
   try {
     saved = writeSettings(next)
   } catch {
-    if (nextShortcut && previousShortcut !== nextShortcut) globalShortcut.unregister(nextShortcut)
+    if (previousShortcut !== nextShortcut) globalShortcut.unregister(nextShortcut)
     return { ok: false, message: '无法保存设置，请检查本地存储后重试。' }
   }
   if (previousShortcut && previousShortcut !== nextShortcut) globalShortcut.unregister(previousShortcut)
   registeredShortcut = nextShortcut
   updateTrayMenu()
-  updateSelectionWatch()
   return { ok: true }
 }
 
 function setMode(mode: Mode): ModeReply {
   if (!modes.includes(mode)) return { ok: false, message: '无法识别工作模式。' }
   if (saved.mode !== mode) {
-    const reply = commitShortcutSettings({ ...saved, mode })
-    if (!reply.ok) return reply
+    try { saved = writeSettings({ ...saved, mode }) }
+    catch { return { ok: false, message: '无法保存截图模式。' } }
+    publishSettings()
   }
   return { ok: true, mode: saved.mode, shortcutActive: registeredShortcut === saved.shortcut }
+}
+
+function setTranslationEnabled(enabled: boolean): Reply {
+  if (typeof enabled !== 'boolean') return { ok: false, message: '无法识别划词翻译设置。' }
+  try {
+    saved = writeSettings({ ...saved, translationEnabled: enabled })
+  } catch {
+    return { ok: false, message: '无法保存划词翻译设置。' }
+  }
+  updateSelectionWatch()
+  return { ok: true }
 }
 
 function publishSettings(): void {
@@ -558,7 +588,7 @@ function saveModelSettings(update: ModelSettingsUpdate): ModelSettingsReply {
     return { ok: false, message: '无法保存模型设置，请重试。' }
   }
   publishSettings()
-  startAutomaticAnswer()
+  for (const view of chatViews) startAutomaticAnswer(view)
   return { ok: true, model: saved.model, baseUrl: saved.baseUrl, hasApiKey: !!getApiKey(saved) }
 }
 
@@ -583,7 +613,7 @@ async function testModel(): Promise<Reply> {
 function updateTrayMenu(): void {
   tray.setToolTip(`Screenshot AI${registeredShortcut ? ` (${registeredShortcut})` : ''}`)
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '打开对话', click: () => { if (!capture && !runningMode) openChat() } },
+    { label: '打开对话', click: () => { if (!capture && !runningMode) openChat(captureView) } },
     { label: '框选截图提问', click: () => { if (!runningMode) void beginCapture() } },
     { label: '设置', click: openSettings },
     { type: 'separator' },
@@ -624,7 +654,7 @@ async function uninstallApp(window: BrowserWindow): Promise<Reply> {
 }
 
 function registerIpc(): void {
-  const fromChat = (sender: WebContents): boolean => chatWindow?.webContents === sender
+  const fromChat = (sender: WebContents): ChatView | undefined => chatViews.find((view) => view.window?.webContents === sender)
   const fromSettings = (sender: WebContents): boolean => settingsWindow?.webContents === sender
   const denied = { ok: false, message: '此窗口无法执行该操作。' } as const
 
@@ -635,8 +665,29 @@ function registerIpc(): void {
   ipcMain.handle(channels.saveModelSettings, ({ sender }, update: ModelSettingsUpdate) => fromSettings(sender) ? saveModelSettings(update) : denied)
   ipcMain.handle(channels.testModel, ({ sender }) => fromSettings(sender) ? testModel() : denied)
   ipcMain.handle(channels.setMode, ({ sender }, mode: Mode) => fromSettings(sender) ? setMode(mode) : denied)
+  ipcMain.handle(channels.setTranslationEnabled, ({ sender }, enabled: boolean) => fromSettings(sender) ? setTranslationEnabled(enabled) : denied)
   ipcMain.handle(channels.setTheme, ({ sender }, theme: Theme) => fromSettings(sender) ? setTheme(theme) : denied)
   ipcMain.handle(channels.setShortcut, ({ sender }, shortcut: string) => fromSettings(sender) ? setShortcut(shortcut) : denied)
+  ipcMain.handle(channels.checkUpdate, async ({ sender }): Promise<UpdateReply> => {
+    if (!fromSettings(sender)) return denied
+    update = undefined
+    try {
+      update = await checkLatestRelease(app.getVersion())
+      return update ? { ok: true, status: 'available', version: update.version, hasInstaller: !!update.installer }
+        : { ok: true, status: 'current' }
+    } catch {
+      return { ok: false, message: '无法检查更新，请检查网络后重试。' }
+    }
+  })
+  ipcMain.handle(channels.openUpdate, async ({ sender }): Promise<Reply> => {
+    if (!fromSettings(sender) || !update) return denied
+    try {
+      await shell.openExternal(update.installer ?? update.page)
+      return { ok: true }
+    } catch {
+      return { ok: false, message: '无法打开更新链接，请重试。' }
+    }
+  })
   ipcMain.on(channels.captureMounted, ({ sender }) => {
     const overlay = findOverlay(sender)
     if (!overlay) return
@@ -650,12 +701,18 @@ function registerIpc(): void {
   })
   ipcMain.handle(channels.finishSelection, ({ sender }, id: number, selection: Selection) => finishSelection(sender, id, selection))
   ipcMain.handle(channels.readChat, ({ sender }) => {
-    if (!fromChat(sender)) throw new Error('No active chat')
-    return chatInfo()
+    const view = fromChat(sender)
+    if (!view) throw new Error('No active chat')
+    return chatInfo(view.chat)
   })
   ipcMain.handle(channels.newChat, ({ sender }): Reply => {
-    if (!fromChat(sender)) return denied
-    switchChat(newConversation())
+    const view = fromChat(sender)
+    if (!view) return denied
+    switchChat(captureView, newConversation())
+    if (view !== captureView) {
+      view.window?.hide()
+      openChat(captureView)
+    }
     return { ok: true }
   })
   ipcMain.handle(channels.listHistory, ({ sender }) => {
@@ -663,27 +720,29 @@ function registerIpc(): void {
     return listConversations()
   })
   ipcMain.handle(channels.openHistory, ({ sender }, id: string): Reply => {
-    if (!fromChat(sender)) return denied
-    if (chat.id === id) return { ok: true }
+    const view = fromChat(sender)
+    if (!view) return denied
     try {
-      switchChat({ ...readConversation(id), queued: [] })
+      const active = chatViews.find((candidate) => candidate.chat.id === id)
+      const conversation = active ? active.chat : readConversation(id)
+      const target = active ?? (conversation.source ? translationView : captureView)
+      if (!active) switchChat(target, { ...conversation, queued: [] })
+      if (target !== view) {
+        view.window?.hide()
+        openChat(target)
+      }
       return { ok: true }
     } catch {
       return { ok: false, message: '无法打开这条历史对话。' }
     }
   })
-  ipcMain.handle(channels.deleteHistory, async ({ sender }, id: string): Promise<DeleteHistoryReply> => {
-    const window = chatWindow
-    if (!window || !fromChat(sender)) return denied
+  ipcMain.handle(channels.deleteHistory, ({ sender }, id: string): Reply => {
+    if (!fromChat(sender)) return denied
     try {
-      const { response } = await dialog.showMessageBox(window, {
-        type: 'warning', title: '删除对话', message: '删除这条历史对话？',
-        detail: '这条对话及其附件将从本机删除。', buttons: ['取消', '删除'], defaultId: 0, cancelId: 0,
-      })
-      if (response !== 1 || window.isDestroyed()) return { ok: true, deleted: false }
       deleteConversation(id)
-      if (chat.id === id) switchChat(newConversation())
-      return { ok: true, deleted: true }
+      const active = chatViews.find((view) => view.chat.id === id)
+      if (active) switchChat(active, newConversation())
+      return { ok: true }
     } catch {
       return { ok: false, message: '无法删除这条历史对话。' }
     }
@@ -694,51 +753,61 @@ function registerIpc(): void {
     else void beginCapture()
   })
   ipcMain.handle(channels.removeScreenshot, ({ sender }, id: string): Reply => {
-    if (!fromChat(sender)) return denied
-    const index = chat.queued.findIndex((item) => item.id === id)
+    const view = fromChat(sender)
+    if (!view) return denied
+    const index = view.chat.queued.findIndex((item) => item.id === id)
     if (index === -1) return { ok: true }
-    chat.queued.splice(index, 1)
-    publishChat()
+    view.chat.queued.splice(index, 1)
+    publishChat(view)
     return { ok: true }
   })
   ipcMain.handle(channels.retryAnswer, ({ sender }): Reply => {
-    if (!fromChat(sender) || !chat.pending) return denied
-    const { question, images, language } = chat.pending
-    return startAnswer(chat, { question, images, language })
+    const view = fromChat(sender)
+    if (!view?.chat.pending) return denied
+    const { question, images, language } = view.chat.pending
+    return startAnswer(view, { question, images, language })
   })
-  ipcMain.handle(channels.ask, ({ sender }, question: string) => fromChat(sender) ? ask(chat, question) : denied)
-  ipcMain.handle(channels.translate, ({ sender }, language: Language) => fromChat(sender) && chat.source && languages.includes(language)
-    ? startAnswer(chat, { question: translationQuestion(language), language }) : denied)
+  ipcMain.handle(channels.ask, ({ sender }, question: string) => {
+    const view = fromChat(sender)
+    return view ? ask(view, question) : denied
+  })
+  ipcMain.handle(channels.translate, ({ sender }, language: Language) => {
+    const view = fromChat(sender)
+    return view?.chat.source && languages.includes(language)
+      ? startAnswer(view, { question: translationQuestion(language), language }) : denied
+  })
   ipcMain.handle(channels.copyAnswer, ({ sender }, text: string): Reply => {
-    if (!fromChat(sender) || !chat.source || !chat.turns.some((turn) => turn.language && turn.answer === text)) return denied
+    const chat = fromChat(sender)?.chat
+    if (!chat?.source || !chat.turns.some((turn) => turn.language && turn.answer === text)) return denied
     clipboard.writeText(text)
     return { ok: true }
   })
   ipcMain.on(channels.activateTranslation, ({ sender }) => {
-    if (selectionWindow?.webContents !== sender || !selectionWindow.isVisible() || !selectionHint || saved.mode !== 'translate') return
+    if (selectionWindow?.webContents !== sender || !selectionWindow.isVisible() || !selectionHint || !saved.translationEnabled || capture || runningMode) return
     const { text, point } = selectionHint
     dismissSelectionHint()
     openTranslation(text, point)
   })
-  ipcMain.on(channels.stop, ({ sender }) => { if (fromChat(sender)) chat.request?.abort() })
+  ipcMain.on(channels.stop, ({ sender }) => { fromChat(sender)?.chat.request?.abort() })
   ipcMain.on(channels.openSettings, ({ sender }) => {
-    const window = chatWindow
-    if (window && fromChat(sender)) {
-      window.hide()
-      openSettings()
-      settingsWindow?.once('closed', () => {
-        if (!capture && chatWindow === window) window.show()
-      })
-    }
+    const view = fromChat(sender)
+    if (!view?.window) return
+    view.window.hide()
+    settingsReturn = view
+    openSettings()
+  })
+  ipcMain.on(channels.showChat, ({ sender }) => {
+    if (fromSettings(sender) && !capture && !runningMode) openChat(settingsReturn ?? captureView)
   })
   ipcMain.on(channels.windowAction, ({ sender }, action: WindowAction) => {
-    const window = fromSettings(sender) ? settingsWindow : fromChat(sender) ? chatWindow : undefined
+    const view = fromChat(sender)
+    const window = fromSettings(sender) ? settingsWindow : view?.window
     if (!window) return
     switch (action) {
       case 'minimize': window.minimize(); break
       case 'maximize': window.isMaximized() ? window.unmaximize() : window.maximize(); break
       case 'hide':
-        if (window === chatWindow) window.hide()
+        if (view) window.hide()
         break
       case 'close': window.close(); break
     }
@@ -773,10 +842,8 @@ if (!app.requestSingleInstanceLock()) {
     saved = readSettings()
     nativeTheme.themeSource = 'light'
     registerIpc()
-    if (saved.mode !== 'translate') {
-      if (globalShortcut.register(saved.shortcut, () => void runShortcut())) registeredShortcut = saved.shortcut
-      else notify('截图快捷键未注册，可在设置中更换。')
-    }
+    if (globalShortcut.register(saved.shortcut, () => void runShortcut())) registeredShortcut = saved.shortcut
+    else notify('截图快捷键未注册，可在设置中更换。')
     updateTrayMenu()
     if (!getApiKey(saved)) openSettings()
     updateSelectionWatch()

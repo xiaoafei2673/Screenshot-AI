@@ -5,7 +5,8 @@ import { defaultBaseUrl, defaultModel, defaultShortcut, defaultTheme, modes, the
 import type { Settings } from '../shared/contract'
 import { isShortcut } from '../shared/shortcut'
 
-export type SavedSettings = Pick<Settings, 'shortcut' | 'model' | 'baseUrl' | 'mode' | 'theme'> & { encryptedKey?: string }
+export type SavedSettings = Pick<Settings, 'shortcut' | 'model' | 'baseUrl' | 'mode' | 'translationEnabled' | 'theme'> & { encryptedKey?: string }
+type SettingsOnDisk = Partial<Omit<SavedSettings, 'mode'>> & { mode?: unknown }
 
 export function normalizeBaseUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > 1024) return
@@ -21,15 +22,18 @@ export function normalizeBaseUrl(value: unknown): string | undefined {
 }
 
 export function readSettings(): SavedSettings {
-  const defaults: SavedSettings = { shortcut: defaultShortcut, model: defaultModel, theme: defaultTheme, mode: 'normal', baseUrl: defaultBaseUrl }
+  const defaults: SavedSettings = {
+    shortcut: defaultShortcut, model: defaultModel, theme: defaultTheme, mode: 'normal', translationEnabled: false, baseUrl: defaultBaseUrl,
+  }
   try {
-    const saved = JSON.parse(readFileSync(join(app.getPath('userData'), 'settings.json'), 'utf8')) as Partial<SavedSettings>
+    const saved = JSON.parse(readFileSync(join(app.getPath('userData'), 'settings.json'), 'utf8')) as SettingsOnDisk
     const baseUrl = normalizeBaseUrl(saved.baseUrl)
     return {
       shortcut: typeof saved.shortcut === 'string' && isShortcut(saved.shortcut) ? saved.shortcut : defaultShortcut,
       model: typeof saved.model === 'string' && saved.model.trim() ? saved.model : defaultModel,
       theme: saved.theme && themes.includes(saved.theme) ? saved.theme : defaults.theme,
-      mode: saved.mode && modes.includes(saved.mode) ? saved.mode : defaults.mode,
+      mode: modes.find((mode) => mode === saved.mode) ?? defaults.mode,
+      translationEnabled: typeof saved.translationEnabled === 'boolean' ? saved.translationEnabled : saved.mode === 'translate',
       baseUrl: baseUrl ?? defaults.baseUrl,
       encryptedKey: (baseUrl || saved.baseUrl === undefined) && typeof saved.encryptedKey === 'string' ? saved.encryptedKey : undefined,
     }

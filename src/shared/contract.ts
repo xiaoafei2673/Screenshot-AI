@@ -3,7 +3,7 @@ export const defaultModel = 'gpt-5-mini'
 export const defaultQuestion = '请解释这张图。'
 export const studyQuestion = '请讲解屏幕里的题目或学习内容。先给出思路，再逐步解释。'
 export const defaultBaseUrl = 'https://api.openai.com/v1'
-export const modes = ['normal', 'study', 'translate'] as const
+export const modes = ['normal', 'study'] as const
 export type Mode = typeof modes[number]
 export const languages = ['中文（简体）', '英语', '日语', '韩语'] as const
 export type Language = typeof languages[number]
@@ -11,17 +11,19 @@ export type Language = typeof languages[number]
 export type Rect = { x: number; y: number; width: number; height: number }
 export type Selection = { area: Rect; viewport: { width: number; height: number } }
 export type CaptureFrame = { id: number; preview: Uint8Array }
-export const themes = ['glacier', 'mint', 'lilac'] as const
+export const themes = ['glacier', 'mint', 'lilac', 'cloud'] as const
 export type Theme = typeof themes[number]
 export const defaultTheme: Theme = 'glacier'
 export type Settings = {
   shortcut: string; shortcutActive: boolean; model: string; hasApiKey: boolean;
-  theme: Theme; mode: Mode; baseUrl: string; canStartAtLogin: boolean; startAtLogin: boolean;
+  theme: Theme; mode: Mode; translationEnabled: boolean; baseUrl: string; canStartAtLogin: boolean; startAtLogin: boolean; version: string;
 }
 export type ModelSettingsUpdate = Pick<Settings, 'model' | 'baseUrl'> & { apiKey?: string }
 export type WindowAction = 'minimize' | 'maximize' | 'hide' | 'close'
 export type Reply = { ok: true } | { ok: false; message: string }
-export type DeleteHistoryReply = { ok: true; deleted: boolean } | Extract<Reply, { ok: false }>
+export type UpdateReply = Extract<Reply, { ok: false }> |
+  { ok: true; status: 'current' } |
+  { ok: true; status: 'available'; version: string; hasInstaller: boolean }
 export type ModeReply = ({ ok: true } & Pick<Settings, 'mode' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ShortcutReply = ({ ok: true } & Pick<Settings, 'shortcut' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ModelSettingsReply = ({ ok: true } & Pick<Settings, 'model' | 'baseUrl' | 'hasApiKey'>) | Extract<Reply, { ok: false }>
@@ -40,6 +42,7 @@ export interface DesktopApi {
   saveModelSettings(update: ModelSettingsUpdate): Promise<ModelSettingsReply>
   testModel(): Promise<Reply>
   setMode(mode: Mode): Promise<ModeReply>
+  setTranslationEnabled(enabled: boolean): Promise<Reply>
   setTheme(theme: Theme): Promise<Reply>
   setShortcut(shortcut: string): Promise<ShortcutReply>
   onCaptureFrame(listener: (frame: CaptureFrame | null) => void): () => void
@@ -51,7 +54,7 @@ export interface DesktopApi {
   newChat(): Promise<Reply>
   listHistory(): Promise<HistoryEntry[]>
   openHistory(id: string): Promise<Reply>
-  deleteHistory(id: string): Promise<DeleteHistoryReply>
+  deleteHistory(id: string): Promise<Reply>
   captureInChat(): void
   removeScreenshot(id: string): Promise<Reply>
   retryAnswer(): Promise<Reply>
@@ -61,9 +64,12 @@ export interface DesktopApi {
   activateTranslation(): void
   stop(): void
   openSettings(): void
+  showChat(): void
   windowAction(action: WindowAction): void
   onWindowMaximized(listener: (maximized: boolean) => void): () => void
   setStartAtLogin(enabled: boolean): Promise<Reply>
+  checkUpdate(): Promise<UpdateReply>
+  openUpdate(): Promise<Reply>
   uninstall(): Promise<Reply>
   onChat(listener: (info: ChatInfo) => void): () => void
   onAnswer(listener: (delta: AnswerDelta) => void): () => void
@@ -73,6 +79,7 @@ export interface DesktopApi {
 export const channels = {
   readSettings: 'settings:read', saveModelSettings: 'settings:model', testModel: 'settings:test-model',
   setMode: 'settings:mode', setTheme: 'settings:theme', setShortcut: 'settings:shortcut', settingsChanged: 'settings:changed',
+  setTranslationEnabled: 'settings:translation', checkUpdate: 'settings:check-update', openUpdate: 'settings:open-update',
   captureFrame: 'capture:frame', captureMounted: 'capture:mounted', captureReady: 'capture:ready',
   cancelCapture: 'capture:cancel', finishSelection: 'capture:finish',
   readChat: 'chat:read', newChat: 'chat:new', listHistory: 'chat:history', openHistory: 'chat:open-history',
@@ -80,6 +87,6 @@ export const channels = {
   captureInChat: 'chat:capture', removeScreenshot: 'chat:remove-image', retryAnswer: 'chat:retry', chatChanged: 'chat:changed',
   ask: 'chat:ask', translate: 'chat:translate', copyAnswer: 'chat:copy', stop: 'chat:stop', answer: 'chat:answer',
   activateTranslation: 'selection:activate',
-  openSettings: 'app:settings', windowAction: 'window:action', windowMaximized: 'window:maximized',
+  openSettings: 'app:settings', showChat: 'app:chat', windowAction: 'window:action', windowMaximized: 'window:maximized',
   startAtLogin: 'settings:start-at-login', uninstall: 'settings:uninstall',
 } as const

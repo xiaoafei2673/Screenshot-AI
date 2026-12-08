@@ -79,6 +79,9 @@ function readingPdf() {
 
 async function run() {
   const root = resolve(__dirname, '..')
+  const { version } = require(join(root, 'package.json'))
+  const [major, minor, patch] = version.split('.').map(Number)
+  const nextVersion = `${major}.${minor}.${patch + 1}`
   const appRoot = process.argv.includes('--packaged') ? join(root, 'release', 'win-unpacked', 'resources', 'app.asar') : root
   const tempRoot = resolve(tmpdir())
   const profile = await mkdtemp(join(tempRoot, 'screenshot-ai-smoke-'))
@@ -88,7 +91,7 @@ async function run() {
   let browser
 
   try {
-    await writeFile(join(profile, 'settings.json'), JSON.stringify({ shortcut: 'Ctrl+Alt+K', mode: 'study', theme: 'dark' }))
+    await writeFile(join(profile, 'settings.json'), JSON.stringify({ shortcut: 'Ctrl+Alt+K', mode: 'translate', theme: 'dark' }))
     await writeFile(entry, `
       const { app, Menu } = require('electron')
       const originalBuildMenu = Menu.buildFromTemplate.bind(Menu)
@@ -99,6 +102,8 @@ async function run() {
       }
       app.setPath('userData', ${JSON.stringify(profile)})
       app.setAppPath(${JSON.stringify(appRoot)})
+      const { version } = require(${JSON.stringify(join(root, 'package.json'))})
+      app.getVersion = () => version
       require(${JSON.stringify(join(appRoot, 'out', 'main', 'index.js'))})
     `)
     application = await electron.launch({ executablePath: require('electron'), args: [entry], timeout: 20_000 })
@@ -109,6 +114,15 @@ async function run() {
     }
     assert.ok(settings, 'Settings window is available')
     await settings.getByRole('heading', { name: '设置' }).waitFor()
+    const translationSwitch = settings.getByRole('switch', { name: '划词翻译' })
+    await settings.getByRole('button', { name: '截图提问', exact: true }).waitFor()
+    assert.equal(await translationSwitch.getAttribute('aria-checked'), 'true')
+    assert.equal(await settings.getByRole('button', { name: '截图提问', exact: true }).getAttribute('aria-pressed'), 'true')
+    assert.equal(await application.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Ctrl+Alt+K')), true)
+    await translationSwitch.click()
+    await settings.getByRole('switch', { name: '划词翻译', checked: false }).waitFor()
+    assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).translationEnabled, false)
+    console.log('PASS legacy translation mode migrates to an independent switch with capture available')
     assert.equal(await settings.getByRole('button', { name: '冰川蓝' }).getAttribute('aria-pressed'), 'true')
     assert.equal(await settings.getByRole('button', { name: '保存设置' }).count(), 0)
     await settings.getByRole('button', { name: '最大化' }).click()
@@ -120,6 +134,10 @@ async function run() {
     await settings.getByRole('button', { name: '浅丁香紫' }).click()
     await settings.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#7041c3')
     assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).theme, 'lilac')
+    await settings.getByRole('button', { name: '云雾白' }).click()
+    await settings.waitForFunction(() => document.documentElement.dataset.theme === 'cloud' &&
+      getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#40464f')
+    assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).theme, 'cloud')
     await settings.getByRole('button', { name: '测试模型' }).click()
     await settings.getByText('请先填写 API Key。', { exact: true }).waitFor()
     await settings.getByLabel('API Key', { exact: true }).fill(fakeKey)
@@ -156,6 +174,35 @@ async function run() {
     await settings.getByText('API Key 无效，请在设置中更新。', { exact: true }).waitFor()
     console.log('PASS instant persisted themes, automatic encrypted credentials, and model image test success and failure')
 
+    await application.evaluate(({ shell }) => {
+      globalThis.latestTag = 'v0.1.9'
+      globalThis.fetch = async () => {
+        if (!globalThis.latestTag) throw new Error('Simulated offline connection')
+        const version = globalThis.latestTag.slice(1)
+        const name = `Screenshot-AI-${version}-x64-Setup.exe`
+        return Response.json({ tag_name: globalThis.latestTag,
+          assets: [{ name, browser_download_url: `https://github.com/xiaoafei2673/Screenshot-AI/releases/download/${globalThis.latestTag}/${name}` }] })
+      }
+      shell.openExternal = async (url) => { globalThis.openedUpdate = url }
+    })
+    await settings.getByText(`当前版本 v${version}`, { exact: true }).waitFor()
+    const updateButton = settings.getByRole('button', { name: '检查更新', exact: true })
+    await updateButton.click()
+    await settings.getByText('当前已是最新版本。', { exact: true }).waitFor()
+    await application.evaluate((_electron, tag) => { globalThis.latestTag = tag }, `v${nextVersion}`)
+    await updateButton.click()
+    await settings.getByText(`发现新版本 v${nextVersion}`, { exact: true }).waitFor()
+    await settings.getByRole('button', { name: '下载安装包' }).click()
+    assert.equal(await application.evaluate(async () => {
+      for (let attempt = 0; !globalThis.openedUpdate && attempt < 60; attempt++) await new Promise((ready) => setTimeout(ready, 50))
+      return globalThis.openedUpdate
+    }),
+      `https://github.com/xiaoafei2673/Screenshot-AI/releases/download/v${nextVersion}/Screenshot-AI-${nextVersion}-x64-Setup.exe`)
+    await application.evaluate(() => { globalThis.latestTag = undefined })
+    await updateButton.click()
+    await settings.getByText('无法检查更新，请检查网络后重试。', { exact: true }).waitFor()
+    console.log('PASS updates show current, available download, and network failure states')
+
     async function setMode(label, mode) {
       await (await application.browserWindow(settings)).evaluate((window) => window.show())
       const button = settings.getByRole('button', { name: label, exact: true })
@@ -165,17 +212,18 @@ async function run() {
     }
     const modelInput = settings.getByLabel('模型名称')
     const savedModel = await modelInput.inputValue()
+    await setMode('学习模式', 'study')
     await modelInput.fill('')
-    await setMode('正常模式', 'normal')
+    await setMode('截图提问', 'normal')
     assert.equal(await modelInput.inputValue(), '')
     assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).model, savedModel)
     await modelInput.fill(savedModel)
     console.log('PASS switching from study to normal takes effect immediately without saving other changes')
     assert.equal(await settings.getByRole('button', { name: '框选截图', exact: true }).count(), 0)
-    for (const label of ['工作模式', '界面外观']) {
+    for (const [label, count] of [['截图模式', 1], ['界面外观', 3]]) {
       const inactiveButtons = settings.getByRole('group', { name: label }).locator('button[aria-pressed="false"]')
-      assert.equal(await inactiveButtons.count(), 2)
-      assert.deepEqual(await inactiveButtons.evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button).boxShadow)), ['none', 'none'])
+      assert.equal(await inactiveButtons.count(), count)
+      assert.deepEqual(await inactiveButtons.evaluateAll((buttons) => buttons.map((button) => getComputedStyle(button).boxShadow)), Array(count).fill('none'))
     }
 
     await application.evaluate(() => {
@@ -253,6 +301,28 @@ async function run() {
     await overlay.locator('.screen-image').waitFor({ state: 'detached' })
     assert.equal(await application.evaluate(() => globalThis.smokeRequests.length), 0)
     console.log('PASS global shortcut, real desktop capture, exact crop and float preview')
+
+    const draftBeforeSwitch = chat.getByRole('textbox', { name: '输入你的问题' })
+    await draftBeforeSwitch.fill('切换时保留的草稿')
+    const openSettings = chat.getByRole('button', { name: '打开设置', exact: true })
+    await openSettings.hover()
+    assert.equal(await openSettings.evaluate((button) => getComputedStyle(button).backgroundColor), 'rgba(0, 0, 0, 0)')
+    await openSettings.click()
+    const nativeSettingsWindow = await application.browserWindow(settings)
+    const returnedWindow = await application.browserWindow(chat)
+    async function waitVisible(nativeWindow) {
+      return nativeWindow.evaluate(async (window) => {
+        for (let attempt = 0; !window.isVisible() && attempt < 60; attempt++) await new Promise((ready) => setTimeout(ready, 50))
+        return window.isVisible()
+      })
+    }
+    assert.equal(await waitVisible(nativeSettingsWindow), true)
+    await settings.getByRole('button', { name: '返回问答', exact: true }).click()
+    assert.equal(await waitVisible(returnedWindow), true)
+    await chat.getByRole('button', { name: '查看截图' }).waitFor()
+    assert.equal(await draftBeforeSwitch.inputValue(), '切换时保留的草稿')
+    await draftBeforeSwitch.fill('')
+    console.log('PASS title buttons switch between settings and the original conversation, preserving the draft')
 
     await chat.getByRole('button', { name: '解释这张图' }).click()
     await chat.getByText('模型服务请求失败，请稍后重试。').waitFor()
@@ -368,27 +438,23 @@ async function run() {
     assert.equal(await chat.getByRole('button', { name: '查看截图' }).count(), 0)
     console.log('PASS new conversations accept text without taking a screenshot')
 
-    await application.evaluate(({ dialog }) => {
-      globalThis.historyDeleteConfirmed = false
-      globalThis.historyDeletePrompts = 0
-      dialog.showMessageBox = async (_window, options) => {
-        if (options.title !== '删除对话' || options.defaultId !== 0 || options.cancelId !== 0) throw new Error('Unexpected deletion dialog')
-        globalThis.historyDeletePrompts++
-        return { response: globalThis.historyDeleteConfirmed ? 1 : 0 }
-      }
-    })
     await chat.getByRole('button', { name: '历史对话', exact: true }).click()
     const removeTextChat = chat.getByRole('button', { name: '删除对话「不用截图的第一问」' })
+    const deleteConfirmation = chat.getByRole('dialog', { name: '删除这条对话？' })
+    const cancelDelete = deleteConfirmation.getByRole('button', { name: '取消', exact: true })
     await removeTextChat.click()
-    assert.equal(await application.evaluate(async () => {
-      for (let attempt = 0; !globalThis.historyDeletePrompts && attempt < 60; attempt++) {
-        await new Promise((ready) => setTimeout(ready, 50))
-      }
-      return globalThis.historyDeletePrompts
-    }), 1)
+    await deleteConfirmation.waitFor()
+    assert.equal(await cancelDelete.evaluate((button) => document.activeElement === button), true)
+    await cancelDelete.press('Enter')
+    await deleteConfirmation.waitFor({ state: 'hidden' })
     await removeTextChat.waitFor({ state: 'visible' })
-    await application.evaluate(() => { globalThis.historyDeleteConfirmed = true })
     await removeTextChat.click()
+    await cancelDelete.press('Escape')
+    await deleteConfirmation.waitFor({ state: 'hidden' })
+    await removeTextChat.waitFor({ state: 'visible' })
+    await removeTextChat.click()
+    await deleteConfirmation.getByRole('button', { name: '删除对话', exact: true }).click()
+    await deleteConfirmation.waitFor({ state: 'hidden' })
     await removeTextChat.waitFor({ state: 'detached' })
     await chat.getByRole('button', { name: '关闭历史对话' }).click()
     await chat.getByRole('button', { name: '截图提问', exact: true }).waitFor()
@@ -417,9 +483,16 @@ async function run() {
 
     if (process.argv.includes('--reading')) {
       await setMode('学习模式', 'study')
-      const studyOpened = application.waitForEvent('window', { timeout: 12_000 })
+      await translationSwitch.click()
+      await settings.getByRole('switch', { name: '划词翻译', checked: true }).waitFor()
+      assert.equal(await application.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Ctrl+Alt+K')), true)
       await sendShortcut()
-      const study = await studyOpened
+      let study
+      for (let attempt = 0; !study && attempt < 180; attempt++) {
+        study = application.windows().find((win) => win.url().endsWith('#chat'))
+        if (!study) await new Promise((ready) => setTimeout(ready, 50))
+      }
+      assert.ok(study, 'Study opens the chat even when the translation helper is starting')
       await study.getByText('请讲解屏幕里的题目或学习内容。先给出思路，再逐步解释。', { exact: true }).waitFor()
       await study.locator('.katex').first().waitFor()
       const studyData = await application.evaluate(({ BrowserWindow }) => ({
@@ -428,7 +501,7 @@ async function run() {
       }))
       assert.equal(studyData.request.input[0].content[0].type, 'input_image')
       assert.equal(studyData.overlayVisible, false)
-      assert.equal(await study.locator('html').getAttribute('data-theme'), 'lilac')
+      assert.equal(await study.locator('html').getAttribute('data-theme'), 'cloud')
       await study.getByRole('button', { name: '查看截图' }).click()
       const dimensions = await study.locator('.preview-image img').evaluate((image) => [image.naturalWidth, image.naturalHeight])
       const displays = await application.evaluate(({ screen }) => screen.getAllDisplays().map(({ size, scaleFactor }) =>
@@ -439,15 +512,14 @@ async function run() {
       await study.getByRole('button', { name: '查看截图' }).nth(1).waitFor()
       await study.getByRole('button', { name: '停止生成' }).waitFor({ state: 'hidden' })
       assert.equal(await application.evaluate(() => globalThis.smokeRequests.at(-1).input.filter((turn) => turn.role === 'user').length), 2)
-      await study.getByRole('button', { name: '关闭问答' }).click().catch((error) => { if (!study.isClosed()) throw error })
-      console.log('PASS study mode automatically sends a complete display without an overlay')
+      const studyInput = study.getByRole('textbox', { name: '输入你的问题' })
+      await studyInput.fill('保留学习模式草稿')
+      await studyInput.press('Escape')
+      console.log('PASS study mode sends a complete display while selection translation is enabled')
 
-      await setMode('翻译模式', 'translate')
-      await (await application.browserWindow(settings)).evaluate((window) => window.hide())
       await application.evaluate(({ clipboard }) => {
         clipboard.writeText = (text) => { globalThis.copiedTranslation = text }
       })
-      assert.equal(await application.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Ctrl+Alt+K')), false)
       const origin = await application.evaluate(({ screen }) => {
         const primary = screen.getPrimaryDisplay()
         const { workArea } = screen.getAllDisplays().find(({ id }) => id !== primary.id) ?? primary
@@ -497,7 +569,7 @@ async function run() {
         await hint.getByRole('button', { name: '翻译' }).waitFor()
         const opened = application.waitForEvent('window', { timeout: 12_000 })
         void opened.catch(() => {})
-        await moveMouse(null, null, handle)
+        await hint.getByRole('button', { name: '翻译' }).click()
         return opened.catch(async (error) => {
           const windows = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => ({
             view: window.webContents.getURL().split('#').at(-1), visible: window.isVisible(),
@@ -513,8 +585,16 @@ async function run() {
         const { left, right, top, height } = range.getBoundingClientRect()
         return { left, right, y: top + height / 2 }
       })
-      await dragText(bounds.left - 14, bounds.right + 12, bounds.y)
-      assert.equal((await page.evaluate(() => String(window.getSelection()))).trim(), 'Practice makes perfect.')
+      let selectedText = ''
+      for (let attempt = 0; attempt < 3 && selectedText !== 'Practice makes perfect.'; attempt++) {
+        if (attempt) {
+          await page.evaluate(() => window.getSelection()?.removeAllRanges())
+          await new Promise((ready) => setTimeout(ready, 550))
+        }
+        await dragText(bounds.left - 14, bounds.right + 12, bounds.y)
+        selectedText = (await page.evaluate(() => String(window.getSelection()))).trim()
+      }
+      assert.equal(selectedText, 'Practice makes perfect.')
       assert.equal(await application.evaluate(() => globalThis.smokeRequests.length), beforeSelection)
       const translation = await clickTranslationHint()
       await translation.getByText('熟能生巧。', { exact: true }).waitFor()
@@ -538,7 +618,9 @@ async function run() {
       assert.match(textRequests[1].input[0].content[1].text, /日语/)
       assert.equal(textRequests[2].input.at(-1).content, '这里的 makes 是什么词性？')
       await translation.getByRole('button', { name: '关闭问答' }).click().catch((error) => { if (!translation.isClosed()) throw error })
-      console.log('PASS Edge webpage selection only sends after clicking Translate, with language change, copy and follow-up')
+      assert.equal(await studyInput.inputValue(), '保留学习模式草稿')
+      assert.equal(await study.getByRole('button', { name: '查看截图' }).count(), 2)
+      console.log('PASS Edge webpage translation, language change, copy and follow-up preserve the study conversation')
 
       const pdf = join(profile, 'ReadingFixture.pdf')
       await writeFile(pdf, readingPdf(), 'ascii')
@@ -606,6 +688,7 @@ async function run() {
       if (!afterRestart) await new Promise((ready) => setTimeout(ready, 50))
     }
     assert.ok(afterRestart, 'The tray opens the conversation window after restart')
+    assert.equal(await afterRestart.locator('html').getAttribute('data-theme'), 'cloud')
     await afterRestart.getByRole('button', { name: '历史对话', exact: true }).click()
     await afterRestart.locator('.history-item').filter({ hasText: '单独的问题' }).waitFor()
     assert.equal(await afterRestart.locator('.history-item').filter({ hasText: '不用截图的第一问' }).count(), 0)
