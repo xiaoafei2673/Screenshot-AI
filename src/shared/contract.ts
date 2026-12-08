@@ -24,12 +24,15 @@ export type Reply = { ok: true } | { ok: false; message: string }
 export type ModeReply = ({ ok: true } & Pick<Settings, 'mode' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ShortcutReply = ({ ok: true } & Pick<Settings, 'shortcut' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ModelSettingsReply = ({ ok: true } & Pick<Settings, 'model' | 'baseUrl' | 'hasApiKey'>) | Extract<Reply, { ok: false }>
-export type ChatMaterial = { kind: 'image'; image: string; width: number; height: number; auto: boolean } |
-  { kind: 'text'; text: string; language: Language }
-export type ChatInfo = ChatMaterial & { hasApiKey: boolean }
-export type Turn = { question: string; answer: string }
-export type AnswerUpdate = { type: 'delta'; text: string } | { type: 'done' } |
-  { type: 'cancelled' } | { type: 'error'; message: string }
+export type Screenshot = { id: string; image: string; width: number; height: number; auto?: boolean }
+export type Turn = { question: string; answer: string; images?: Screenshot[]; language?: Language }
+export type Conversation = { id: string; updatedAt: number; source?: string; turns: Turn[] }
+export type HistoryEntry = Pick<Conversation, 'id' | 'updatedAt'> & { title: string }
+export type PendingTurn = Turn & { requestId: number; running: boolean; message?: string }
+export type ChatInfo = Conversation & {
+  queued: Screenshot[]; pending?: PendingTurn; storageError?: string; hasApiKey: boolean; shortcut: string; mode: Mode;
+}
+export type AnswerDelta = { requestId: number; text: string }
 
 export interface DesktopApi {
   readSettings(): Promise<Settings>
@@ -44,6 +47,12 @@ export interface DesktopApi {
   cancelCapture(id: number): void
   finishSelection(id: number, selection: Selection): Promise<Reply>
   readChat(): Promise<ChatInfo>
+  newChat(): Promise<Reply>
+  listHistory(): Promise<HistoryEntry[]>
+  openHistory(id: string): Promise<Reply>
+  captureInChat(): void
+  removeScreenshot(id: string): Promise<Reply>
+  retryAnswer(): Promise<Reply>
   ask(question: string): Promise<Reply>
   translate(language: Language): Promise<Reply>
   copyAnswer(text: string): Promise<Reply>
@@ -54,7 +63,8 @@ export interface DesktopApi {
   onWindowMaximized(listener: (maximized: boolean) => void): () => void
   setStartAtLogin(enabled: boolean): Promise<Reply>
   uninstall(): Promise<Reply>
-  onAnswer(listener: (update: AnswerUpdate) => void): () => void
+  onChat(listener: (info: ChatInfo) => void): () => void
+  onAnswer(listener: (delta: AnswerDelta) => void): () => void
   onSettings(listener: (settings: Settings) => void): () => void
 }
 
@@ -63,7 +73,9 @@ export const channels = {
   setMode: 'settings:mode', setTheme: 'settings:theme', setShortcut: 'settings:shortcut', settingsChanged: 'settings:changed',
   captureFrame: 'capture:frame', captureMounted: 'capture:mounted', captureReady: 'capture:ready',
   cancelCapture: 'capture:cancel', finishSelection: 'capture:finish',
-  readChat: 'chat:read', ask: 'chat:ask', translate: 'chat:translate', copyAnswer: 'chat:copy', stop: 'chat:stop', answer: 'chat:answer',
+  readChat: 'chat:read', newChat: 'chat:new', listHistory: 'chat:history', openHistory: 'chat:open-history',
+  captureInChat: 'chat:capture', removeScreenshot: 'chat:remove-image', retryAnswer: 'chat:retry', chatChanged: 'chat:changed',
+  ask: 'chat:ask', translate: 'chat:translate', copyAnswer: 'chat:copy', stop: 'chat:stop', answer: 'chat:answer',
   activateTranslation: 'selection:activate',
   openSettings: 'app:settings', windowAction: 'window:action', windowMaximized: 'window:maximized',
   startAtLogin: 'settings:start-at-login', uninstall: 'settings:uninstall',

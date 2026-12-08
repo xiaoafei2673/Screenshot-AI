@@ -1,13 +1,15 @@
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, Tray } from 'electron'
 import type { Display, NativeImage, Point, WebContents } from 'electron'
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { lstatSync } from 'node:fs'
 import { join, parse } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { channels, languages, modes, themes } from '../shared/contract'
-import type { AnswerUpdate, ChatMaterial, Language, Mode, ModeReply, ModelSettingsReply, ModelSettingsUpdate, Rect, Reply, Selection, Settings, ShortcutReply, Theme, Turn, WindowAction } from '../shared/contract'
+import { channels, languages, modes, studyQuestion, themes } from '../shared/contract'
+import type { ChatInfo, Conversation, Language, Mode, ModeReply, ModelSettingsReply, ModelSettingsUpdate, PendingTurn, Rect, Reply, Screenshot, Selection, Settings, ShortcutReply, Theme, Turn, WindowAction } from '../shared/contract'
 import { pixelCrop, placeChat } from '../shared/geometry'
 import { isShortcut } from '../shared/shortcut'
+import { listConversations, readConversation, saveConversation } from './history'
 import { answerError, makeRequest, streamAnswer, translationQuestion } from './openai'
 import { getApiKey, normalizeBaseUrl, readSettings, writeSettings } from './settings'
 import type { SavedSettings } from './settings'
@@ -19,7 +21,13 @@ type Capture = {
   id: number; overlays: Map<Overlay, { display: Display; frame: NativeImage; ready: boolean }>;
   restore: BrowserWindow[]; timeout?: NodeJS.Timeout;
 }
-type Chat = { window: BrowserWindow; material: ChatMaterial; history: Turn[]; request?: AbortController }
+type Chat = Conversation & {
+  queued: Screenshot[]; pending?: PendingTurn; request?: AbortController; autoTranslate?: boolean; storageError?: string;
+}
+
+function newConversation(source?: string): Chat {
+  return { id: randomUUID(), updatedAt: Date.now(), source, turns: [], queued: [], autoTranslate: !!source }
+}
 
 let saved: SavedSettings
 let settingsWindow: BrowserWindow | undefined
@@ -29,7 +37,9 @@ let registeredShortcut: string | undefined
 let capture: Capture | undefined
 let captureId = 0
 const overlayWindows = new Map<number, Overlay>()
-let chat: Chat | undefined
+let chat = newConversation()
+let chatWindow: BrowserWindow | undefined
+let requestId = 0
 let runningMode = false
 let stopSelectionWatch: (() => void) | undefined
 let selectionWindow: BrowserWindow | undefined
@@ -158,7 +168,7 @@ function sendFrame(current: Capture, overlay: Overlay): void {
 }
 
 function pauseOwnWindows(): BrowserWindow[] {
-  const windows = [settingsWindow, chat?.window].filter((window): window is BrowserWindow => !!window?.isVisible() && !window.isMinimized())
+  const windows = [settingsWindow, chatWindow].filter((window): window is BrowserWindow => !!window?.isVisible() && !window.isMinimized())
   for (const window of windows) window.hide()
   return windows
 }
@@ -252,23 +262,57 @@ function finishSelection(sender: WebContents, id: number, selection: Selection):
   setImmediate(() => {
     if (capture !== current) return
     endCapture(current, false)
-    openChat({ kind: 'image', image, ...frame.getSize(), auto: false }, placeChat(onScreen, display.workArea))
+    openScreenshot({ image, ...frame.getSize() }, placeChat(onScreen, display.workArea))
   })
   return { ok: true }
 }
 
-function openChat(material: ChatMaterial, bounds: Rect): void {
-  chat?.window.destroy()
+function chatInfo(): ChatInfo {
+  const { id, updatedAt, source, turns, queued, pending, storageError } = chat
+  return { id, updatedAt, source, turns, queued, pending, storageError,
+    hasApiKey: !!getApiKey(saved), shortcut: saved.shortcut, mode: saved.mode }
+}
+
+function publishChat(): void {
+  chatWindow?.webContents.send(channels.chatChanged, chatInfo())
+}
+
+function switchChat(next: Chat): void {
+  chat.request?.abort()
+  chat = next
+  publishChat()
+}
+
+function openChat(bounds?: Rect, move = false): void {
   settingsWindow?.hide()
+  if (chatWindow) {
+    if (move && bounds && !chatWindow.isMaximized()) chatWindow.setBounds(bounds)
+    if (chatWindow.isMinimized()) chatWindow.restore()
+    chatWindow.show()
+    chatWindow.focus()
+    return
+  }
+  if (!bounds) {
+    const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    bounds = placeChat(workArea, workArea)
+  }
   const window = windowFor('chat', bounds)
-  const session: Chat = { window, material, history: [] }
-  chat = session
+  chatWindow = window
   window.setMinimumSize(Math.min(320, bounds.width), Math.min(270, bounds.height))
   window.once('ready-to-show', () => window.show())
   window.on('closed', () => {
-    session.request?.abort()
-    if (chat === session) chat = undefined
+    if (chatWindow !== window) return
+    chatWindow = undefined
+    chat.request?.abort()
   })
+}
+
+function openScreenshot(image: Omit<Screenshot, 'id'>, bounds: Rect): void {
+  if (chat.source) switchChat(newConversation())
+  chat.queued.push({ id: randomUUID(), ...image })
+  openChat(bounds)
+  publishChat()
+  startAutomaticAnswer()
 }
 
 async function studyScreen(): Promise<void> {
@@ -280,7 +324,7 @@ async function studyScreen(): Promise<void> {
     const frame = (sources.find(({ display_id }) => display_id === String(display.id)) ??
       (screen.getAllDisplays().length === 1 && sources.length === 1 ? sources[0] : undefined))?.thumbnail
     if (!frame || frame.isEmpty()) throw new Error('No selected display')
-    openChat({ kind: 'image', image: frame.toDataURL(), ...frame.getSize(), auto: true }, placeChat(display.bounds, display.workArea))
+    openScreenshot({ image: frame.toDataURL(), ...frame.getSize(), auto: true }, placeChat(display.bounds, display.workArea))
   } catch {
     for (const window of restore) { if (!window.isDestroyed()) window.show() }
     notify('无法获取当前显示器的截图，请重试。')
@@ -363,7 +407,9 @@ function openTranslation(text: string, point: Point): void {
   const x = Math.max(workArea.x, Math.min(point.x - 56, workArea.x + workArea.width - width))
   const y = Math.max(workArea.y, Math.min(point.y + 12 + height <= workArea.y + workArea.height ? point.y + 12 : point.y - height - 12,
     workArea.y + workArea.height - height))
-  openChat({ kind: 'text', text, language: languages[0] }, { x, y, width, height })
+  switchChat(newConversation(text))
+  openChat({ x, y, width, height }, true)
+  startAutomaticAnswer()
 }
 
 async function runShortcut(): Promise<void> {
@@ -377,47 +423,71 @@ async function runShortcut(): Promise<void> {
   }
 }
 
-function sendAnswer(session: Chat, update: AnswerUpdate): void {
-  if (chat === session && !session.window.isDestroyed()) session.window.webContents.send(channels.answer, update)
+function startAutomaticAnswer(): void {
+  if (!chatWindow || chat.pending || !getApiKey(saved)) return
+  if (chat.autoTranslate) {
+    const language = languages[0]
+    startAnswer(chat, { question: translationQuestion(language), language })
+    return
+  }
+  const image = chat.queued.find((item) => item.auto)
+  if (image) startAnswer(chat, { question: studyQuestion, images: [image] }, chat.queued.filter((item) => item !== image))
 }
 
-function ask(session: Chat, question: string, language?: Language): Reply {
+function ask(session: Chat, question: string): Reply {
+  if (typeof question !== 'string') return { ok: false, message: '请输入问题。' }
+  const images = [...(session.pending?.images ?? []), ...session.queued]
+  if (!images.length && !session.source && !session.turns.length) return { ok: false, message: '请先截图。' }
+  return startAnswer(session, { question: question.trim(), images }, [])
+}
+
+function startAnswer(session: Chat, turn: Omit<Turn, 'answer'>, queued = session.queued): Reply {
   if (session.request) return { ok: false, message: '正在生成回答。' }
-  if (typeof question !== 'string' || !question.trim() || question.length > 4000) {
+  if (!turn.question || turn.question.length > 4000) {
     return { ok: false, message: '请输入 1 到 4000 字的问题。' }
   }
   const apiKey = getApiKey(saved)
   if (!apiKey) return { ok: false, message: '请先在设置中填写 API Key。' }
-  question = question.trim()
-  if (language && session.material.kind === 'text') {
-    session.history = []
-    session.material.language = language
-  }
-  const request = makeRequest(saved.model, session.material, session.history, question)
+  const request = makeRequest(saved.model, turn.language ? { source: session.source, turns: [] } : session, turn)
   const baseUrl = saved.baseUrl
   const controller = new AbortController()
   const timeout = AbortSignal.timeout(180_000)
+  const pending: PendingTurn = { ...turn, answer: '', running: true, requestId: ++requestId }
+  session.autoTranslate = false
+  session.queued = queued
+  session.pending = pending
   session.request = controller
+  publishChat()
 
   void (async () => {
-    let finalUpdate: AnswerUpdate
     try {
       const answer = await streamAnswer({ apiKey, baseUrl }, request, AbortSignal.any([controller.signal, timeout]), (text) => {
-        if (!controller.signal.aborted) sendAnswer(session, { type: 'delta', text })
+        if (controller.signal.aborted) return
+        pending.answer += text
+        if (chat === session) chatWindow?.webContents.send(channels.answer, { requestId: pending.requestId, text })
       })
-      if (controller.signal.aborted) {
-        finalUpdate = { type: 'cancelled' }
-      } else {
-        session.history.push({ question, answer })
-        finalUpdate = { type: 'done' }
+      controller.signal.throwIfAborted()
+      session.turns = turn.language ? [{ ...turn, answer }] : [...session.turns, { ...turn, answer }]
+      session.updatedAt = Date.now()
+      session.pending = undefined
+      try {
+        const { id, source, turns, updatedAt } = session
+        saveConversation({ id, source, turns, updatedAt })
+        session.storageError = undefined
+      } catch {
+        session.storageError = '无法保存这次回答到本地历史。'
       }
     } catch (error) {
-      finalUpdate = controller.signal.aborted ? { type: 'cancelled' } : {
-        type: 'error', message: timeout.aborted ? '模型响应超时，可以重试。' : answerError(error),
+      pending.message = controller.signal.aborted ? '已停止生成。'
+        : timeout.aborted ? '模型响应超时，可以重试。' : answerError(error)
+      pending.running = false
+    } finally {
+      session.request = undefined
+      if (chat === session) {
+        publishChat()
+        startAutomaticAnswer()
       }
     }
-    session.request = undefined
-    sendAnswer(session, finalUpdate)
   })()
   return { ok: true }
 }
@@ -489,6 +559,7 @@ function saveModelSettings(update: ModelSettingsUpdate): ModelSettingsReply {
     return { ok: false, message: '无法保存模型设置，请重试。' }
   }
   publishSettings()
+  startAutomaticAnswer()
   return { ok: true, model: saved.model, baseUrl: saved.baseUrl, hasApiKey: !!getApiKey(saved) }
 }
 
@@ -498,7 +569,9 @@ async function testModel(): Promise<Reply> {
   const size = 48
   const bitmap = Buffer.alloc(size * size * 4, Buffer.from([245, 112, 32, 255]))
   const image = nativeImage.createFromBitmap(bitmap, { width: size, height: size }).toDataURL()
-  const request = makeRequest(saved.model, { kind: 'image', image, width: size, height: size, auto: false }, [], '请用一个颜色词描述这张测试图片。')
+  const request = makeRequest(saved.model, { turns: [] }, {
+    question: '请用一个颜色词描述这张测试图片。', images: [{ id: 'model-test', image, width: size, height: size }],
+  })
   const deadline = AbortSignal.timeout(30_000)
   try {
     await streamAnswer({ apiKey, baseUrl: saved.baseUrl }, { ...request, max_output_tokens: 512 }, deadline, () => {})
@@ -511,6 +584,7 @@ async function testModel(): Promise<Reply> {
 function updateTrayMenu(): void {
   tray.setToolTip(`Screenshot AI${registeredShortcut ? ` (${registeredShortcut})` : ''}`)
   tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '打开对话', click: () => { if (!capture && !runningMode) openChat() } },
     { label: '框选截图提问', click: () => { if (!runningMode) void beginCapture() } },
     { label: '设置', click: openSettings },
     { type: 'separator' },
@@ -530,12 +604,12 @@ async function uninstallApp(window: BrowserWindow): Promise<Reply> {
 
     const { response } = await dialog.showMessageBox(window, {
       type: 'warning', title: '卸载 Screenshot AI', message: '确定卸载 Screenshot AI 吗？',
-      detail: '应用将退出，并卸载此安装版本。', buttons: ['取消', '卸载'], defaultId: 0, cancelId: 0,
+      detail: '应用将退出，并打开卸载进度窗口。', buttons: ['取消', '卸载'], defaultId: 0, cancelId: 0,
     })
     if (response !== 1) return { ok: true }
 
-    // The app has already asked for confirmation. NSIS handles removal of the installed files and shortcuts.
-    const child = spawn(uninstaller, ['/S'], { cwd: executable.dir, detached: true, stdio: 'ignore' })
+    // Skip the welcome page after confirmation while keeping the NSIS progress page visible.
+    const child = spawn(uninstaller, ['/APPUNINSTALLCONFIRMED'], { cwd: executable.dir, detached: true, stdio: 'ignore' })
     await new Promise<void>((resolve, reject) => {
       child.once('error', reject)
       child.once('spawn', resolve)
@@ -551,7 +625,7 @@ async function uninstallApp(window: BrowserWindow): Promise<Reply> {
 }
 
 function registerIpc(): void {
-  const fromChat = (sender: WebContents): Chat | undefined => chat?.window.webContents === sender ? chat : undefined
+  const fromChat = (sender: WebContents): boolean => chatWindow?.webContents === sender
   const fromSettings = (sender: WebContents): boolean => settingsWindow?.webContents === sender
   const denied = { ok: false, message: '此窗口无法执行该操作。' } as const
 
@@ -577,22 +651,51 @@ function registerIpc(): void {
   })
   ipcMain.handle(channels.finishSelection, ({ sender }, id: number, selection: Selection) => finishSelection(sender, id, selection))
   ipcMain.handle(channels.readChat, ({ sender }) => {
-    const session = fromChat(sender)
-    if (!session) throw new Error('No active chat')
-    return { ...session.material, hasApiKey: !!getApiKey(saved) }
+    if (!fromChat(sender)) throw new Error('No active chat')
+    return chatInfo()
   })
-  ipcMain.handle(channels.ask, ({ sender }, question: string) => {
-    const session = fromChat(sender)
-    return session ? ask(session, question) : denied
+  ipcMain.handle(channels.newChat, ({ sender }): Reply => {
+    if (!fromChat(sender)) return denied
+    switchChat(newConversation())
+    return { ok: true }
   })
-  ipcMain.handle(channels.translate, ({ sender }, language: Language) => {
-    const session = fromChat(sender)
-    return session?.material.kind === 'text' && languages.includes(language)
-      ? ask(session, translationQuestion(language), language) : denied
+  ipcMain.handle(channels.listHistory, ({ sender }) => {
+    if (!fromChat(sender)) throw new Error('Wrong window')
+    return listConversations()
   })
+  ipcMain.handle(channels.openHistory, ({ sender }, id: string): Reply => {
+    if (!fromChat(sender)) return denied
+    if (chat.id === id) return { ok: true }
+    try {
+      switchChat({ ...readConversation(id), queued: [] })
+      return { ok: true }
+    } catch {
+      return { ok: false, message: '无法打开这条历史对话。' }
+    }
+  })
+  ipcMain.on(channels.captureInChat, ({ sender }) => {
+    if (!fromChat(sender) || runningMode) return
+    if (saved.mode === 'study') void runShortcut()
+    else void beginCapture()
+  })
+  ipcMain.handle(channels.removeScreenshot, ({ sender }, id: string): Reply => {
+    if (!fromChat(sender)) return denied
+    const index = chat.queued.findIndex((item) => item.id === id)
+    if (index === -1) return { ok: true }
+    chat.queued.splice(index, 1)
+    publishChat()
+    return { ok: true }
+  })
+  ipcMain.handle(channels.retryAnswer, ({ sender }): Reply => {
+    if (!fromChat(sender) || !chat.pending) return denied
+    const { question, images, language } = chat.pending
+    return startAnswer(chat, { question, images, language })
+  })
+  ipcMain.handle(channels.ask, ({ sender }, question: string) => fromChat(sender) ? ask(chat, question) : denied)
+  ipcMain.handle(channels.translate, ({ sender }, language: Language) => fromChat(sender) && chat.source && languages.includes(language)
+    ? startAnswer(chat, { question: translationQuestion(language), language }) : denied)
   ipcMain.handle(channels.copyAnswer, ({ sender }, text: string): Reply => {
-    const session = fromChat(sender)
-    if (session?.material.kind !== 'text' || !session.history.some(({ answer }) => answer === text)) return denied
+    if (!fromChat(sender) || !chat.source || !chat.turns.some((turn) => turn.language && turn.answer === text)) return denied
     clipboard.writeText(text)
     return { ok: true }
   })
@@ -602,19 +705,19 @@ function registerIpc(): void {
     dismissSelectionHint()
     openTranslation(text, point)
   })
-  ipcMain.on(channels.stop, ({ sender }) => fromChat(sender)?.request?.abort())
+  ipcMain.on(channels.stop, ({ sender }) => { if (fromChat(sender)) chat.request?.abort() })
   ipcMain.on(channels.openSettings, ({ sender }) => {
-    const session = fromChat(sender)
-    if (session) {
-      session.window.hide()
+    const window = chatWindow
+    if (window && fromChat(sender)) {
+      window.hide()
       openSettings()
       settingsWindow?.once('closed', () => {
-        if (!capture && chat === session && !session.window.isDestroyed()) session.window.show()
+        if (!capture && chatWindow === window) window.show()
       })
     }
   })
   ipcMain.on(channels.windowAction, ({ sender }, action: WindowAction) => {
-    const window = fromSettings(sender) ? settingsWindow : fromChat(sender)?.window
+    const window = fromSettings(sender) ? settingsWindow : fromChat(sender) ? chatWindow : undefined
     if (!window) return
     switch (action) {
       case 'minimize': window.minimize(); break

@@ -1,0 +1,70 @@
+import { useEffect, useState } from 'react'
+import { Check, Search, X } from 'lucide-react'
+import type { HistoryEntry } from '../shared/contract'
+
+const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const calendar = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric' })
+
+export function ChatHistory({ active, updatedAt, close }: { active?: string; updatedAt?: number; close: () => void }) {
+  const [entries, setEntries] = useState<HistoryEntry[]>()
+  const [search, setSearch] = useState('')
+  const [error, setError] = useState('')
+  const [opening, setOpening] = useState(false)
+
+  useEffect(() => {
+    let current = true
+    void window.desktop.listHistory().then((items) => {
+      if (current) setEntries(items)
+    }).catch(() => { if (current) setError('无法读取历史对话。') })
+    return () => { current = false }
+  }, [updatedAt])
+
+  async function open(id: string) {
+    setOpening(true)
+    setError('')
+    try {
+      const result = await window.desktop.openHistory(id)
+      if (result.ok) close()
+      else setError(result.message)
+    } catch { setError('无法打开这条历史对话。') }
+    finally { setOpening(false) }
+  }
+
+  const today = new Date()
+  const yesterday = new Date(today)
+  yesterday.setDate(today.getDate() - 1)
+  const groups = new Map<string, HistoryEntry[]>()
+  const query = search.trim().toLocaleLowerCase()
+  for (const entry of entries ?? []) {
+    if (!entry.title.toLocaleLowerCase().includes(query)) continue
+    const date = new Date(entry.updatedAt)
+    const group = date.toDateString() === today.toDateString() ? '今天'
+      : date.toDateString() === yesterday.toDateString() ? '昨天' : calendar.format(date)
+    const previous = groups.get(group)
+    if (previous) previous.push(entry)
+    else groups.set(group, [entry])
+  }
+
+  return <div className="history-layer">
+    <div className="history-backdrop" onClick={close} aria-hidden="true" />
+    <section className="history-drawer" aria-label="历史对话">
+      <header><h2>历史对话</h2><button className="icon-button" type="button" onClick={close} aria-label="关闭历史对话"><X size={19} /></button></header>
+      <label className="history-search"><Search size={17} aria-hidden="true" />
+        <input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索对话" aria-label="搜索对话" />
+      </label>
+      <div className="history-list">
+        {error && <p className="problem" role="alert">{error}</p>}
+        {!entries && !error && <p className="history-empty" role="status">正在读取…</p>}
+        {entries && !groups.size && <p className="history-empty">{query ? '没有匹配的对话' : '暂无历史对话'}</p>}
+        {[...groups].map(([label, items]) => <section className="history-group" key={label}>
+          <h3>{label}</h3>
+          {items.map(({ id, title, updatedAt: stamp }) => <button type="button" key={id} disabled={opening}
+            className="history-item" aria-current={id === active} onClick={() => void open(id)} title={title}>
+            <span>{title}</span><time dateTime={new Date(stamp).toISOString()}>{clock.format(stamp)}</time>
+            {id === active && <Check size={16} aria-hidden="true" />}
+          </button>)}
+        </section>)}
+      </div>
+    </section>
+  </div>
+}

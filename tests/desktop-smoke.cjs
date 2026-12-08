@@ -90,7 +90,13 @@ async function run() {
   try {
     await writeFile(join(profile, 'settings.json'), JSON.stringify({ shortcut: 'Ctrl+Alt+K', mode: 'study', theme: 'dark' }))
     await writeFile(entry, `
-      const { app } = require('electron')
+      const { app, Menu } = require('electron')
+      const originalBuildMenu = Menu.buildFromTemplate.bind(Menu)
+      Menu.buildFromTemplate = (items) => {
+        const openChat = items.find((item) => item.label === '打开对话')
+        if (openChat) globalThis.openChatFromTray = openChat.click
+        return originalBuildMenu(items)
+      }
       app.setPath('userData', ${JSON.stringify(profile)})
       app.setAppPath(${JSON.stringify(appRoot)})
       require(${JSON.stringify(join(appRoot, 'out', 'main', 'index.js'))})
@@ -185,10 +191,12 @@ async function run() {
           options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true })
         })
         const isText = requests.at(-1).input[0].content[0].type === 'input_text'
+        const last = requests.at(-1).input.at(-1).content
+        const isStudy = Array.isArray(last) && last.at(-1).text?.startsWith('请讲解屏幕里的')
         const events = isText ? [
           { type: 'response.output_text.delta', delta: '熟能生巧。' }, { type: 'response.completed' },
         ] : [
-          { type: 'response.output_text.delta', delta: '这是一个公式 $x^2$。\n\n' },
+          { type: 'response.output_text.delta', delta: isStudy ? '学习模式讲解 $x^2$。\n\n' : '这是一个公式 $x^2$。\n\n' },
           { type: 'response.output_text.delta', delta: '```js\nconst x = 1\n```' },
           { type: 'response.completed' },
         ]
@@ -271,8 +279,55 @@ async function run() {
     await input.press('Enter')
     await chat.getByRole('button', { name: '停止生成' }).click()
     await chat.getByText('已停止生成。').waitFor()
+
+    async function cropAgain(trigger) {
+      const next = await openCapture(trigger)
+      await next.mouse.move(180, 200)
+      await next.mouse.down()
+      await next.mouse.move(310, 290, { steps: 5 })
+      await next.mouse.up()
+      await next.locator('.screen-image').waitFor({ state: 'detached' })
+    }
+
+    await cropAgain(sendShortcut)
+    await chat.getByRole('button', { name: '移除第 1 张截图' }).waitFor()
+    assert.equal(await chat.locator('.question-with-image').count(), 2)
+    assert.equal(await application.evaluate(() => globalThis.smokeRequests.length), 4)
+    await input.fill('对比这两张图')
+    await input.press('Enter')
+    await chat.locator('pre code').nth(2).waitFor()
+    await chat.getByRole('button', { name: '停止生成' }).waitFor({ state: 'hidden' })
+    const comparison = await application.evaluate(() => globalThis.smokeRequests[4].input)
+    assert.equal(comparison[0].content[0].image_url, requests[0].input[0].content[0].image_url)
+    assert.equal(comparison[2].content, '为什么？')
+    assert.equal(comparison[4].content[0].type, 'input_image')
+    assert.notEqual(comparison[4].content[0].image_url, comparison[0].content[0].image_url)
+    assert.equal(comparison[4].content[1].text, '对比这两张图')
+    console.log('PASS repeated screenshot stays in the same conversation and keeps both images in order')
+
+    await chat.getByRole('button', { name: '新对话' }).click()
+    await chat.getByRole('button', { name: '截图提问', exact: true }).waitFor()
+    assert.ok(await input.isDisabled())
+    assert.equal(await chat.locator('.turn').count(), 0)
+    await cropAgain(() => chat.getByRole('button', { name: '截图提问', exact: true }).click())
+    await input.fill('单独的问题')
+    await input.press('Enter')
+    await chat.locator('pre code').first().waitFor()
+    await chat.getByRole('button', { name: '停止生成' }).waitFor({ state: 'hidden' })
+    assert.equal(await application.evaluate(() => globalThis.smokeRequests[5].input.length), 1)
+
+    await chat.getByRole('button', { name: '历史对话', exact: true }).click()
+    const historySearch = chat.getByRole('textbox', { name: '搜索对话' })
+    await chat.getByRole('button', { name: /单独的问题/ }).waitFor()
+    await historySearch.fill('公式')
+    assert.equal(await chat.getByRole('button', { name: /单独的问题/ }).count(), 0)
+    await chat.getByRole('button', { name: /这是一个公式/ }).click()
+    await chat.getByText('对比这两张图', { exact: true }).waitFor()
+    assert.equal(await chat.getByRole('button', { name: '查看截图' }).count(), 2)
+    await chat.getByRole('button', { name: '新对话' }).click()
+    await chat.getByRole('button', { name: '截图提问', exact: true }).waitFor()
     await chat.getByRole('button', { name: '关闭问答' }).click().catch((error) => { if (!chat.isClosed()) throw error })
-    console.log('PASS stopping a request and closing chat')
+    console.log('PASS stopping, manual new chat, local history search and reopening a conversation')
 
     if (process.argv.includes('--reading')) {
       await setMode('学习模式', 'study')
@@ -294,6 +349,10 @@ async function run() {
         [Math.round(size.width * scaleFactor), Math.round(size.height * scaleFactor)]))
       assert.ok(displays.some(([width, height]) => width === dimensions[0] && height === dimensions[1]))
       await study.getByRole('button', { name: '关闭预览' }).click()
+      await sendShortcut()
+      await study.getByRole('button', { name: '查看截图' }).nth(1).waitFor()
+      await study.getByRole('button', { name: '停止生成' }).waitFor({ state: 'hidden' })
+      assert.equal(await application.evaluate(() => globalThis.smokeRequests.at(-1).input.filter((turn) => turn.role === 'user').length), 2)
       await study.getByRole('button', { name: '关闭问答' }).click().catch((error) => { if (!study.isClosed()) throw error })
       console.log('PASS study mode automatically sends a complete display without an overlay')
 
@@ -451,6 +510,37 @@ async function run() {
         console.log('PASS repeated real Hugging Face homepage selections open the translation window without an API key')
       }
     }
+
+    await application.close()
+    application = await electron.launch({ executablePath: require('electron'), args: [entry], timeout: 20_000 })
+    await application.evaluate(() => globalThis.openChatFromTray())
+    let afterRestart
+    for (let attempt = 0; attempt < 180 && !afterRestart; attempt++) {
+      afterRestart = application.windows().find((win) => win.url().endsWith('#chat'))
+      if (!afterRestart) await new Promise((ready) => setTimeout(ready, 50))
+    }
+    assert.ok(afterRestart, 'The tray opens the conversation window after restart')
+    await afterRestart.getByRole('button', { name: '历史对话', exact: true }).click()
+    await afterRestart.getByRole('textbox', { name: '搜索对话' }).fill('公式')
+    await afterRestart.getByRole('button', { name: /这是一个公式/ }).first().click()
+    await afterRestart.getByText('对比这两张图', { exact: true }).waitFor()
+    assert.equal(await afterRestart.getByRole('button', { name: '查看截图' }).count(), 2)
+    await application.evaluate(() => {
+      globalThis.fetch = async (_url, options) => {
+        globalThis.resumedRequest = JSON.parse(options.body)
+        return new Response('data: {"type":"response.output_text.delta","delta":"继续回答"}\n\ndata: {"type":"response.completed"}\n\n', {
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      }
+    })
+    const resumedInput = afterRestart.getByRole('textbox', { name: '输入你的问题' })
+    await resumedInput.fill('重启后的追问')
+    await resumedInput.press('Enter')
+    await afterRestart.getByText('继续回答', { exact: true }).waitFor()
+    const resumedRequest = await application.evaluate(() => globalThis.resumedRequest)
+    assert.deepEqual(resumedRequest.input.slice(0, comparison.length), comparison)
+    assert.equal(resumedRequest.input.at(-1).content, '重启后的追问')
+    console.log('PASS restart restores screenshots and model context from local history')
   } finally {
     if (browser) await browser.close()
     if (application) await application.close()

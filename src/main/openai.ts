@@ -1,6 +1,6 @@
 import OpenAI from 'openai'
 import type { ResponseCreateParamsStreaming } from 'openai/resources/responses/responses'
-import type { ChatMaterial, Language, Turn } from '../shared/contract.ts'
+import type { Conversation, Language, Turn } from '../shared/contract.ts'
 import { defaultBaseUrl } from '../shared/contract.ts'
 
 const instructions = [
@@ -15,20 +15,16 @@ export function translationQuestion(language: Language): string {
   return `请将选中的原文翻译成${language}。`
 }
 
-export function makeRequest(model: string, material: ChatMaterial, history: Turn[], question: string): ResponseCreateParamsStreaming {
-  const firstQuestion = history[0]?.question ?? question
-  const input: NonNullable<ResponseCreateParamsStreaming['input']> = [
-    { role: 'user', content: [
-      material.kind === 'image' ? { type: 'input_image', image_url: material.image, detail: 'high' }
-        : { type: 'input_text', text: `选中的原文：\n${material.text}` },
-      { type: 'input_text', text: firstQuestion },
-    ] },
-  ]
-  for (const [index, turn] of history.entries()) {
-    if (index > 0) input.push({ role: 'user', content: turn.question })
-    input.push({ role: 'assistant', content: turn.answer })
+export function makeRequest(model: string, conversation: Pick<Conversation, 'source' | 'turns'>,
+  question: Omit<Turn, 'answer'>): ResponseCreateParamsStreaming {
+  const input: NonNullable<ResponseCreateParamsStreaming['input']> = []
+  for (const [index, turn] of [...conversation.turns, { ...question, answer: '' }].entries()) {
+    const content: Array<{ type: 'input_text'; text: string } | { type: 'input_image'; image_url: string; detail: 'high' }> = []
+    if (index === 0 && conversation.source) content.push({ type: 'input_text', text: `选中的原文：\n${conversation.source}` })
+    for (const screenshot of turn.images ?? []) content.push({ type: 'input_image', image_url: screenshot.image, detail: 'high' })
+    input.push({ role: 'user', content: content.length ? [...content, { type: 'input_text', text: turn.question }] : turn.question })
+    if (turn.answer) input.push({ role: 'assistant', content: turn.answer })
   }
-  if (history.length) input.push({ role: 'user', content: question })
   return { model, instructions, input, stream: true, store: false }
 }
 

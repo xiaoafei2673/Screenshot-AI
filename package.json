@@ -1,6 +1,6 @@
 {
   "name": "screenshot-ai",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "A Windows screen capture and AI study assistant",
   "main": "out/main/index.js",
@@ -41,6 +41,11 @@
           "to": "windows-selection.exe"
         }
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "resources/installer.nsh"
     }
   },
   "devDependencies": {

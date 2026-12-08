@@ -81,7 +81,7 @@ async function run() {
         await new Promise((ready) => setTimeout(ready, 50))
       }
     }
-    assert.equal(args, '/S')
+    assert.equal(args, '/APPUNINSTALLCONFIRMED')
     console.log('PASS missing installer, cancelled confirmation, launch failure, and direct uninstaller launch and app exit')
   } finally {
     if (application) await application.close()
