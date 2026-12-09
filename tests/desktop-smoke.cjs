@@ -138,7 +138,8 @@ async function run() {
     await settings.getByRole('button', { name: '还原窗口' }).click()
     await settings.getByRole('button', { name: '最大化' }).waitFor()
     await settings.getByRole('button', { name: '薄荷绿' }).click()
-    await settings.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#087b60')
+    await settings.waitForFunction(() => document.documentElement.dataset.theme === 'mint' &&
+      getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#2f8070')
     assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).theme, 'mint')
     await settings.getByRole('button', { name: '浅丁香紫' }).click()
     await settings.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#7041c3')
