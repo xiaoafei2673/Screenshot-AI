@@ -11,6 +11,7 @@ export type Language = typeof languages[number]
 export type Rect = { x: number; y: number; width: number; height: number }
 export type Selection = { area: Rect; viewport: { width: number; height: number } }
 export type CaptureFrame = { id: number; preview: Uint8Array }
+// Keep the stored 'lilac' value so existing selections carry over to 夏日汽水.
 export const themes = ['glacier', 'mint', 'lilac', 'cloud'] as const
 export type Theme = typeof themes[number]
 export const defaultTheme: Theme = 'glacier'

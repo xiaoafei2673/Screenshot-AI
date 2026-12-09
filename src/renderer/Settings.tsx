@@ -6,7 +6,7 @@ import { shortcutFromKey } from '../shared/shortcut'
 import { TitleBar } from './TitleBar'
 
 const themeOptions: { value: Theme; label: string }[] = [
-  { value: 'glacier', label: '冰川蓝' }, { value: 'mint', label: '薄荷绿' }, { value: 'lilac', label: '浅丁香紫' },
+  { value: 'glacier', label: '蓝莓奶油' }, { value: 'mint', label: '薄荷晨雾' }, { value: 'lilac', label: '夏日汽水' },
   { value: 'cloud', label: '云雾白' },
 ]
 const modeOptions: Record<Mode, { label: string; detail: string }> = {

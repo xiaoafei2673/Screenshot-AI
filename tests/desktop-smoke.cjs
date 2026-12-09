@@ -132,17 +132,19 @@ async function run() {
     await settings.getByRole('switch', { name: '划词翻译', checked: false }).waitFor()
     assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).translationEnabled, false)
     console.log('PASS legacy translation mode migrates to an independent switch with capture available')
-    assert.equal(await settings.getByRole('button', { name: '冰川蓝' }).getAttribute('aria-pressed'), 'true')
+    assert.equal(await settings.getByRole('button', { name: '蓝莓奶油' }).getAttribute('aria-pressed'), 'true')
     assert.equal(await settings.getByRole('button', { name: '保存设置' }).count(), 0)
     await settings.getByRole('button', { name: '最大化' }).click()
     await settings.getByRole('button', { name: '还原窗口' }).click()
     await settings.getByRole('button', { name: '最大化' }).waitFor()
-    await settings.getByRole('button', { name: '薄荷绿' }).click()
+    await settings.getByRole('button', { name: '薄荷晨雾' }).click()
     await settings.waitForFunction(() => document.documentElement.dataset.theme === 'mint' &&
       getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#2f8070')
     assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).theme, 'mint')
-    await settings.getByRole('button', { name: '浅丁香紫' }).click()
-    await settings.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#7041c3')
+    await settings.getByRole('button', { name: '夏日汽水' }).click()
+    await settings.getByRole('button', { name: '夏日汽水', pressed: true }).waitFor()
+    await settings.waitForFunction(() => document.documentElement.dataset.theme === 'lilac' &&
+      getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#08777b')
     assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).theme, 'lilac')
     await settings.getByRole('button', { name: '云雾白' }).click()
     await settings.waitForFunction(() => document.documentElement.dataset.theme === 'cloud' &&

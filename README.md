@@ -4,7 +4,7 @@ Screenshot AI 是一款 Windows 截图学习助手。可以框选题目后提问
 
 ## 安装与配置
 
-1. 下载 Windows x64 安装包并运行。在安装向导里可选择安装范围和目录。安装包未做代码签名。[下载 2.0.5 安装包](https://github.com/xiaoafei2673/Screenshot-AI/releases/download/v2.0.5/Screenshot-AI-2.0.5-x64-Setup.exe)
+1. 下载 Windows x64 安装包并运行。在安装向导里可选择安装范围和目录。安装包未做代码签名。[下载 2.0.6 安装包](https://github.com/xiaoafei2673/Screenshot-AI/releases/download/v2.0.6/Screenshot-AI-2.0.6-x64-Setup.exe)
 2. 启动 Screenshot AI 后会打开问答页。点击标题栏的齿轮进入设置，也可双击 Windows 系统托盘图标打开设置。
 3. 在「AI 模型」里填写自己的 API Key。默认 API Base URL 为 `https://api.openai.com/v1`，模型为 `gpt-5-mini`。自定义模型需要支持 Responses API 和图像输入，才能使用截图问答。
 4. 点击「测试模型」检查配置。切换模式和主题时立即生效，模型配置也会自动保存。

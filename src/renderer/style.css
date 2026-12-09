@@ -43,22 +43,6 @@
   --mint-button-hover: linear-gradient(#a5d7c7, #88c9b3);
 }
 
-:root[data-theme='lilac'] {
-  --surface: #fdfcff;
-  --chrome: #f6f2fb;
-  --surface-muted: #f7f2fc;
-  --muted: #685c7d;
-  --line: #e5ddef;
-  --control-border: #d4c5e5;
-  --accent: #7041c3;
-  --accent-hover: #5e34ac;
-  --accent-text: #6134b5;
-  --accent-soft: #efe5fb;
-  --selection: #e8dafa;
-  --capture-accent: #c6a8ff;
-  --shadow: #4b30711a;
-}
-
 :root[data-theme='cloud'] {
   --surface: #fdfdfd;
   --chrome: #f5f7f9;
@@ -464,6 +448,129 @@ p.composer-note { color: var(--muted); }
     background: var(--mint-button-hover);
     opacity: 1;
   }
+}
+
+:root[data-theme='lilac'] {
+  --surface: #faf8f6;
+  --chrome: #fffcfae6;
+  --surface-muted: #f2f5f4;
+  --text: #142733;
+  --muted: #505e66;
+  --line: #d9e3e2;
+  --control-border: #b9cdcd;
+  --accent: #08777b;
+  --accent-text: #07646b;
+  --accent-soft: #dcf5f3;
+  --selection: #93f5f3;
+  --capture-accent: #3be9e9;
+  --shadow: #22353b16;
+  --glass-surface: linear-gradient(140deg, #fffdfbec, #f2f5f4d9);
+  --glass-edge: #fffffff0;
+  --glass-shadow: 0 4px 12px var(--shadow);
+  --sunny-button: linear-gradient(#fff87a, #ffec37);
+  --sunny-hover: #ffe633;
+  --button-edge: #26363b;
+
+  .app-window {
+    position: relative;
+    isolation: isolate;
+    background: radial-gradient(ellipse at 50% 41%, #f1f5f3, transparent 68%), var(--surface);
+  }
+
+  .app-window::before, .app-window::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  .app-window::before {
+    top: 0;
+    right: 0;
+    width: clamp(160px, 40vw, 390px);
+    aspect-ratio: 1;
+    background: url('./assets/summer-soda-corner.png') right top / contain no-repeat;
+  }
+
+  .chat-view::before {
+    width: clamp(130px, 37vw, 235px);
+    opacity: .88;
+  }
+
+  .app-window::after {
+    bottom: 0;
+    left: 0;
+    width: 90px;
+    height: 92px;
+    background:
+      radial-gradient(ellipse 46px 43px at 41px 92px, #ffed37 98%, transparent),
+      radial-gradient(circle 49px at -6px 70px, transparent 51%, #1edfde 54% 98%, transparent);
+  }
+
+  .chat-view::after { opacity: .72; }
+
+  .titlebar, .chat-toolbar {
+    background: var(--chrome);
+    border-bottom-color: var(--glass-edge);
+  }
+
+  .brand-icon svg:last-child { background: transparent; }
+
+  .settings-section, .input-box, .empty-capture-icon, .question, .assistant-answer {
+    border: 1px solid var(--glass-edge);
+    background: var(--glass-surface);
+    box-shadow: var(--glass-shadow);
+  }
+
+  .settings-section {
+    margin-bottom: 8px;
+    padding: 8px 14px;
+    border-radius: 16px;
+  }
+
+  .settings-section:last-child { margin-bottom: 0; }
+  .settings-section h2 svg { color: var(--accent-text); }
+
+  .theme-control, .setting-row > input, .key-field input, .key-combination kbd {
+    background: #fffdfbc9;
+    box-shadow: 0 1px 3px var(--shadow);
+  }
+
+  .theme-control button[aria-pressed='true'] {
+    color: var(--text);
+    background: var(--selection);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .startup-toggle[aria-checked='true'] {
+    background: #35dfde;
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .primary-button, .send-button {
+    color: var(--text);
+    border: 1px solid var(--button-edge);
+    background: var(--sunny-button);
+    box-shadow: 0 2px 0 var(--button-edge);
+  }
+
+  .primary-button:hover:not(:disabled), .send-button:hover:not(:disabled) { background: var(--sunny-hover); }
+  .primary-button:active:not(:disabled), .send-button:active:not(:disabled) { box-shadow: 0 1px 0 var(--button-edge); }
+
+  .empty-capture-icon {
+    padding: 8px;
+    border-radius: 17px;
+  }
+
+  .assistant-answer {
+    width: fit-content;
+    max-width: min(88%, 720px);
+    padding: 12px;
+    border-radius: 16px;
+  }
+
+  .assistant-answer .markdown > :last-child { margin-bottom: 0; }
+  .input-box:focus-within { border-color: var(--accent); }
 }
 
 @media (max-width: 620px) {
