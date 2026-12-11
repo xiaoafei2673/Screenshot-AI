@@ -1,16 +1,17 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray } from 'electron'
 import type { Display, NativeImage, Point, WebContents } from 'electron'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { lstatSync } from 'node:fs'
 import { dirname, join, parse } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { channels, languages, modes, studyQuestion, themes } from '../shared/contract'
-import type { ChatInfo, Conversation, Language, Mode, ModeReply, ModelSettingsReply, ModelSettingsUpdate, PendingTurn, Rect, Reply, Screenshot, Selection, Settings, ShortcutReply, Theme, Turn, UpdateReply, WindowAction } from '../shared/contract'
+import { channels, languages, modes, normalizeWebUrl, studyQuestion, themes } from '../shared/contract'
+import type { ChatInfo, Conversation, Language, Mode, ModeReply, ModelSettingsReply, ModelSettingsUpdate, PendingTurn, QuestionInput, Rect, Reply, Screenshot, Selection, Settings, ShortcutReply, Theme, UpdateReply, WindowAction } from '../shared/contract'
 import { pixelCrop, placeChat } from '../shared/geometry'
 import { isShortcut } from '../shared/shortcut'
 import { deleteConversation, listConversations, readConversation, saveConversation } from './history'
 import { answerError, makeRequest, streamAnswer, translationQuestion } from './openai'
+import { openProjectRoot, runProjectAnswer } from './project'
 import { getApiKey, normalizeBaseUrl, readSettings, writeSettings } from './settings'
 import type { SavedSettings } from './settings'
 import { watchSelections } from './selection'
@@ -28,8 +29,8 @@ type Chat = Conversation & {
 }
 type ChatView = { chat: Chat; window?: BrowserWindow }
 
-function newConversation(source?: string): Chat {
-  return { id: randomUUID(), updatedAt: Date.now(), source, turns: [], queued: [], autoTranslate: !!source }
+function newConversation(source?: string, project?: string): Chat {
+  return { id: randomUUID(), updatedAt: Date.now(), source, project, turns: [], queued: [], autoTranslate: !!source }
 }
 
 let saved: SavedSettings
@@ -42,7 +43,8 @@ let captureId = 0
 const overlayWindows = new Map<number, Overlay>()
 const captureView: ChatView = { chat: newConversation() }
 const translationView: ChatView = { chat: newConversation() }
-const chatViews = [captureView, translationView]
+const projectView: ChatView = { chat: newConversation() }
+const chatViews = [captureView, translationView, projectView]
 let settingsReturn: ChatView | undefined
 let update: AvailableUpdate | undefined
 let updatePending = false
@@ -284,8 +286,8 @@ function finishSelection(sender: WebContents, id: number, selection: Selection):
 }
 
 function chatInfo(chat: Chat): ChatInfo {
-  const { id, updatedAt, source, turns, queued, pending, storageError } = chat
-  return { id, updatedAt, source, turns, queued, pending, storageError,
+  const { id, updatedAt, source, project, turns, queued, pending, storageError } = chat
+  return { id, updatedAt, source, project, turns, queued, pending, storageError,
     hasApiKey: !!getApiKey(saved), shortcut: saved.shortcut, mode: saved.mode }
 }
 
@@ -463,7 +465,7 @@ function ask(view: ChatView, question: string): Reply {
   return startAnswer(view, { question: question.trim(), images }, [])
 }
 
-function startAnswer(view: ChatView, turn: Omit<Turn, 'answer'>, queued = view.chat.queued): Reply {
+function startAnswer(view: ChatView, turn: QuestionInput, queued = view.chat.queued): Reply {
   const { chat: session } = view
   if (session.request) return { ok: false, message: '正在生成回答。' }
   if (!turn.question || turn.question.length > 4000) {
@@ -471,10 +473,10 @@ function startAnswer(view: ChatView, turn: Omit<Turn, 'answer'>, queued = view.c
   }
   const apiKey = getApiKey(saved)
   if (!apiKey) return { ok: false, message: '请先在设置中填写 API Key。' }
-  const request = makeRequest(saved.model, turn.language ? { source: session.source, turns: [] } : session, turn)
-  const baseUrl = saved.baseUrl
+  const { model, baseUrl } = saved
   const controller = new AbortController()
-  const timeout = AbortSignal.timeout(180_000)
+  const timeout = AbortSignal.timeout(session.project ? 360_000 : 180_000)
+  const signal = AbortSignal.any([controller.signal, timeout])
   const pending: PendingTurn = { ...turn, answer: '', running: true, requestId: ++requestId }
   session.autoTranslate = false
   session.queued = queued
@@ -484,18 +486,32 @@ function startAnswer(view: ChatView, turn: Omit<Turn, 'answer'>, queued = view.c
 
   void (async () => {
     try {
-      const answer = await streamAnswer({ apiKey, baseUrl }, request, AbortSignal.any([controller.signal, timeout]), (text) => {
-        if (controller.signal.aborted) return
-        pending.answer += text
-        if (view.chat === session) view.window?.webContents.send(channels.answer, { requestId: pending.requestId, text })
+      const result = session.project ? await runProjectAnswer({ apiKey, baseUrl, model }, session.project, session.turns, turn.question, signal,
+        (activity, action) => {
+          pending.projectActivity = activity
+          if (action) (pending.projectActions ??= []).push(action)
+          if (view.chat === session) publishChat(view)
+        }) : await streamAnswer({ apiKey, baseUrl }, makeRequest(model,
+        turn.language ? { source: session.source, turns: [] } : session, turn, true, baseUrl), signal, {
+        onDelta: (text) => {
+          if (controller.signal.aborted) return
+          pending.answer += text
+          if (view.chat === session) view.window?.webContents.send(channels.answer, { requestId: pending.requestId, text })
+        },
+        onSearch: (searching) => {
+          if (controller.signal.aborted || view.chat !== session) return
+          pending.searching = searching
+          publishChat(view)
+        },
       })
       controller.signal.throwIfAborted()
-      session.turns = turn.language ? [{ ...turn, answer }] : [...session.turns, { ...turn, answer }]
+      const completedTurn = { ...turn, ...result }
+      session.turns = turn.language ? [completedTurn] : [...session.turns, completedTurn]
       session.updatedAt = Date.now()
       session.pending = undefined
       try {
-        const { id, source, turns, updatedAt } = session
-        saveConversation({ id, source, turns, updatedAt })
+        const { id, source, project, turns, updatedAt } = session
+        saveConversation({ id, source, project, turns, updatedAt })
         session.storageError = undefined
       } catch {
         session.storageError = '无法保存这次回答到本地历史。'
@@ -605,10 +621,10 @@ async function testModel(): Promise<Reply> {
   const image = nativeImage.createFromBitmap(bitmap, { width: size, height: size }).toDataURL()
   const request = makeRequest(saved.model, { turns: [] }, {
     question: '请用一个颜色词描述这张测试图片。', images: [{ id: 'model-test', image, width: size, height: size }],
-  })
+  }, false)
   const deadline = AbortSignal.timeout(30_000)
   try {
-    await streamAnswer({ apiKey, baseUrl: saved.baseUrl }, { ...request, max_output_tokens: 512 }, deadline, () => {})
+    await streamAnswer({ apiKey, baseUrl: saved.baseUrl }, { ...request, max_output_tokens: 512 }, deadline, { onDelta: () => {} })
     return { ok: true }
   } catch (error) {
     return { ok: false, message: deadline.aborted ? '模型测试超时，请检查网络后重试。' : answerError(error) }
@@ -750,12 +766,38 @@ function registerIpc(): void {
   ipcMain.handle(channels.newChat, ({ sender }): Reply => {
     const view = fromChat(sender)
     if (!view) return denied
+    if (view === projectView) {
+      switchChat(view, newConversation(undefined, view.chat.project))
+      return { ok: true }
+    }
     switchChat(captureView, newConversation())
     if (view !== captureView) {
       view.window?.hide()
       openChat(captureView)
     }
     return { ok: true }
+  })
+  let choosingProject = false
+  ipcMain.handle(channels.chooseProject, async ({ sender }): Promise<Reply> => {
+    const view = fromChat(sender)
+    const window = view?.window
+    if (!view || !window || choosingProject || projectView.chat.request) return denied
+    choosingProject = true
+    try {
+      const selection = await dialog.showOpenDialog(window, { title: '选择项目文件夹', properties: ['openDirectory'], defaultPath: projectView.chat.project })
+      if (selection.canceled || !selection.filePaths[0] || window.isDestroyed()) return { ok: true }
+      const root = openProjectRoot(selection.filePaths[0])
+      if (projectView.chat.project !== root) switchChat(projectView, newConversation(undefined, root))
+      if (view !== projectView) window.hide()
+      openChat(projectView)
+      return { ok: true }
+    } catch { return { ok: false, message: '无法打开所选项目文件夹。' } }
+    finally { choosingProject = false }
+  })
+  ipcMain.on(channels.returnToCapture, ({ sender }) => {
+    if (fromChat(sender) !== projectView) return
+    projectView.window?.hide()
+    openChat(captureView)
   })
   ipcMain.handle(channels.listHistory, ({ sender }) => {
     if (!fromChat(sender)) throw new Error('Wrong window')
@@ -767,7 +809,7 @@ function registerIpc(): void {
     try {
       const active = chatViews.find((candidate) => candidate.chat.id === id)
       const conversation = active ? active.chat : readConversation(id)
-      const target = active ?? (conversation.source ? translationView : captureView)
+      const target = active ?? (conversation.project ? projectView : conversation.source ? translationView : captureView)
       if (!active) switchChat(target, { ...conversation, queued: [] })
       if (target !== view) {
         view.window?.hide()
@@ -783,7 +825,7 @@ function registerIpc(): void {
     try {
       deleteConversation(id)
       const active = chatViews.find((view) => view.chat.id === id)
-      if (active) switchChat(active, newConversation())
+      if (active) switchChat(active, newConversation(undefined, active.chat.project))
       return { ok: true }
     } catch {
       return { ok: false, message: '无法删除这条历史对话。' }
@@ -823,6 +865,17 @@ function registerIpc(): void {
     if (!chat?.source || !chat.turns.some((turn) => turn.language && turn.answer === text)) return denied
     clipboard.writeText(text)
     return { ok: true }
+  })
+  ipcMain.handle(channels.openSource, async ({ sender }, value: unknown): Promise<Reply> => {
+    const url = normalizeWebUrl(value)
+    const chat = fromChat(sender)?.chat
+    if (!url || !chat?.turns.some((turn) => turn.sources?.some((source) => source.url === url))) return denied
+    try {
+      await shell.openExternal(url)
+      return { ok: true }
+    } catch {
+      return { ok: false, message: '无法在浏览器中打开来源。' }
+    }
   })
   ipcMain.on(channels.activateTranslation, ({ sender }) => {
     if (selectionWindow?.webContents !== sender || !selectionWindow.isVisible() || !selectionHint || !saved.translationEnabled || capture || runningMode) return

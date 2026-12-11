@@ -30,10 +30,14 @@ export type ModeReply = ({ ok: true } & Pick<Settings, 'mode' | 'shortcutActive'
 export type ShortcutReply = ({ ok: true } & Pick<Settings, 'shortcut' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ModelSettingsReply = ({ ok: true } & Pick<Settings, 'model' | 'baseUrl' | 'hasApiKey'>) | Extract<Reply, { ok: false }>
 export type Screenshot = { id: string; image: string; width: number; height: number; auto?: boolean }
-export type Turn = { question: string; answer: string; images?: Screenshot[]; language?: Language }
-export type Conversation = { id: string; updatedAt: number; source?: string; turns: Turn[] }
+export type WebSource = { url: string; title: string }
+export type ProjectAction = { label: string; path: string; failed?: boolean; output?: string }
+export type QuestionInput = { question: string; images?: Screenshot[]; language?: Language }
+export type AnswerResult = { answer: string; sources?: WebSource[]; searchUnavailable?: boolean; projectActions?: ProjectAction[] }
+export type Turn = QuestionInput & AnswerResult
+export type Conversation = { id: string; updatedAt: number; source?: string; project?: string; turns: Turn[] }
 export type HistoryEntry = Pick<Conversation, 'id' | 'updatedAt'> & { title: string }
-export type PendingTurn = Turn & { requestId: number; running: boolean; message?: string }
+export type PendingTurn = Turn & { requestId: number; running: boolean; searching?: boolean; projectActivity?: string; message?: string }
 export type ChatInfo = Conversation & {
   queued: Screenshot[]; pending?: PendingTurn; storageError?: string; hasApiKey: boolean; shortcut: string; mode: Mode;
 }
@@ -54,6 +58,8 @@ export interface DesktopApi {
   finishSelection(id: number, selection: Selection): Promise<Reply>
   readChat(): Promise<ChatInfo>
   newChat(): Promise<Reply>
+  chooseProject(): Promise<Reply>
+  returnToCapture(): void
   listHistory(): Promise<HistoryEntry[]>
   openHistory(id: string): Promise<Reply>
   deleteHistory(id: string): Promise<Reply>
@@ -63,6 +69,7 @@ export interface DesktopApi {
   ask(question: string): Promise<Reply>
   translate(language: Language): Promise<Reply>
   copyAnswer(text: string): Promise<Reply>
+  openSource(url: string): Promise<Reply>
   activateTranslation(): void
   stop(): void
   openSettings(): void
@@ -87,10 +94,17 @@ export const channels = {
   captureFrame: 'capture:frame', captureMounted: 'capture:mounted', captureReady: 'capture:ready',
   cancelCapture: 'capture:cancel', finishSelection: 'capture:finish',
   readChat: 'chat:read', newChat: 'chat:new', listHistory: 'chat:history', openHistory: 'chat:open-history',
+  chooseProject: 'project:choose', returnToCapture: 'project:return-to-capture',
   deleteHistory: 'chat:delete-history',
   captureInChat: 'chat:capture', removeScreenshot: 'chat:remove-image', retryAnswer: 'chat:retry', chatChanged: 'chat:changed',
-  ask: 'chat:ask', translate: 'chat:translate', copyAnswer: 'chat:copy', stop: 'chat:stop', answer: 'chat:answer',
+  ask: 'chat:ask', translate: 'chat:translate', copyAnswer: 'chat:copy', openSource: 'chat:open-source', stop: 'chat:stop', answer: 'chat:answer',
   activateTranslation: 'selection:activate',
   openSettings: 'app:settings', showChat: 'app:chat', windowAction: 'window:action', windowMaximized: 'window:maximized',
   startAtLogin: 'settings:start-at-login', uninstall: 'settings:uninstall',
 } as const
+
+export function normalizeWebUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return
+  const url = URL.parse(value)
+  if (url && (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url.href
+}

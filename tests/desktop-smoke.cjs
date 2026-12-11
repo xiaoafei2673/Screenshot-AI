@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { execFile } = require('node:child_process')
-const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
+const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { basename, dirname, join, resolve } = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -82,7 +82,8 @@ async function run() {
   const { version } = require(join(root, 'package.json'))
   const [major, minor, patch] = version.split('.').map(Number)
   const nextVersion = `${major}.${minor}.${patch + 1}`
-  const appRoot = process.argv.includes('--packaged') ? join(root, 'release', 'win-unpacked', 'resources', 'app.asar') : root
+  const releaseDir = process.env.SCREENSHOT_AI_PACKAGED_DIR ?? join(root, 'release')
+  const appRoot = process.argv.includes('--packaged') ? resolve(releaseDir, 'win-unpacked', 'resources', 'app.asar') : root
   const tempRoot = resolve(tmpdir())
   const profile = await mkdtemp(join(tempRoot, 'screenshot-ai-smoke-'))
   const entry = join(profile, 'start.cjs')
@@ -122,6 +123,7 @@ async function run() {
     await settingsButton.click()
     const settings = await settingsOpened
     await settings.getByRole('heading', { name: '设置' }).waitFor()
+    assert.equal(await settings.getByText('联网搜索', { exact: true }).count(), 0)
     console.log('PASS startup opens Q&A without credentials, and the settings gear opens settings')
     const translationSwitch = settings.getByRole('switch', { name: '划词翻译' })
     await settings.getByRole('button', { name: '截图提问', exact: true }).waitFor()
@@ -137,19 +139,48 @@ async function run() {
     await settings.getByRole('button', { name: '最大化' }).click()
     await settings.getByRole('button', { name: '还原窗口' }).click()
     await settings.getByRole('button', { name: '最大化' }).waitFor()
-    await settings.getByRole('button', { name: '薄荷晨雾' }).click()
-    await settings.waitForFunction(() => document.documentElement.dataset.theme === 'mint' &&
-      getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#2f8070')
-    assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).theme, 'mint')
-    await settings.getByRole('button', { name: '夏日汽水' }).click()
-    await settings.getByRole('button', { name: '夏日汽水', pressed: true }).waitFor()
-    await settings.waitForFunction(() => document.documentElement.dataset.theme === 'lilac' &&
-      getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#08777b')
-    assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).theme, 'lilac')
-    await settings.getByRole('button', { name: '云雾白' }).click()
-    await settings.waitForFunction(() => document.documentElement.dataset.theme === 'cloud' &&
-      getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#40464f')
-    assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).theme, 'cloud')
+    const settingsScroll = settings.locator('.settings-scroll')
+    const settingsLayout = () => settingsScroll.evaluate((scroller) => ({
+      scrollTop: scroller.scrollTop,
+      scrollHeight: scroller.scrollHeight,
+      clientWidth: scroller.clientWidth,
+      bounds: Array.from(scroller.querySelectorAll('h1, .settings-section, .theme-control'),
+        (element) => element.getBoundingClientRect().toJSON()),
+    }))
+    const themeOptions = [
+      { name: '蓝莓奶油', theme: 'glacier', accent: '#3564bf' },
+      { name: '薄荷晨雾', theme: 'mint', accent: '#2f8070' },
+      { name: '夏日汽水', theme: 'lilac', accent: '#08777b' },
+      { name: '云雾白', theme: 'cloud', accent: '#40464f' },
+    ]
+    const selectTheme = async ({ name, theme, accent }) => {
+      await settings.getByRole('button', { name, exact: true }).click()
+      await settings.getByRole('button', { name, exact: true, pressed: true }).waitFor()
+      await settings.waitForFunction(({ theme, accent }) => document.documentElement.dataset.theme === theme &&
+        getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === accent, { theme, accent })
+      assert.equal(JSON.parse(await readFile(join(profile, 'settings.json'), 'utf8')).theme, theme)
+    }
+    const standardLayout = await settingsLayout()
+    for (const option of themeOptions.slice(1)) {
+      await selectTheme(option)
+      assert.deepEqual(await settingsLayout(), standardLayout, `Settings shifted under the ${option.theme} theme`)
+    }
+    const settingsBrowserWindow = await application.browserWindow(settings)
+    const settingsSize = await settingsBrowserWindow.evaluate((window) => window.getSize())
+    const [narrowWidth, narrowHeight] = [Math.min(settingsSize[0], 480), Math.min(settingsSize[1], 540)]
+    await settingsBrowserWindow.evaluate((window, dimensions) => window.setSize(...dimensions), [narrowWidth, narrowHeight])
+    await settings.waitForFunction(({ width, height }) => innerWidth <= width && innerHeight <= height,
+      { width: narrowWidth, height: narrowHeight })
+    await settingsScroll.evaluate((scroller) => { scroller.scrollTop = 60 })
+    const narrowLayout = await settingsLayout()
+    assert.ok(narrowLayout.scrollTop > 0)
+    for (const option of themeOptions) {
+      await selectTheme(option)
+      assert.deepEqual(await settingsLayout(), narrowLayout, `Scrolled settings shifted under the ${option.theme} theme`)
+    }
+    await settingsBrowserWindow.evaluate((window, dimensions) => window.setSize(...dimensions), settingsSize)
+    await settingsScroll.evaluate((scroller) => { scroller.scrollTop = 0 })
+    console.log('PASS settings positions and scroll offset stay fixed when changing themes at both window sizes')
     await settings.getByRole('button', { name: '测试模型' }).click()
     await settings.getByText('请先填写 API Key。', { exact: true }).waitFor()
     await settings.getByLabel('API Key', { exact: true }).fill(fakeKey)
@@ -180,6 +211,7 @@ async function run() {
     assert.equal(modelTest.url, 'https://api.openai.com/v1/responses')
     assert.equal(modelTest.body.model, 'gpt-5-mini')
     assert.equal(modelTest.body.store, false)
+    assert.equal(modelTest.body.tools, undefined)
     assert.equal(modelTest.body.input[0].content[0].type, 'input_image')
     assert.ok(modelTest.body.input[0].content[0].image_url.startsWith('data:image/png;base64,'))
     await settings.getByRole('button', { name: '测试模型' }).click()
@@ -254,6 +286,26 @@ async function run() {
         const isText = requests.at(-1).input[0].content[0].type === 'input_text'
         const last = requests.at(-1).input.at(-1).content
         const isStudy = Array.isArray(last) && last.at(-1).text?.startsWith('请讲解屏幕里的')
+        const encodeEvents = (events) => events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')
+        const headers = { 'content-type': 'text/event-stream' }
+        if (Array.isArray(last) && last.at(-1).text === '单独的问题') {
+          const url = 'https://example.org/releases'
+          const text = `这是参考结果，见 [发布记录](${url})。\n\n\`\`\`js\nconst x = 1\n\`\`\``
+          const citation = { type: 'url_citation', url, title: '版本发布页' }
+          const output = [{ type: 'message', content: [{ type: 'output_text', text, annotations: [citation] }] }]
+          const encoder = new TextEncoder()
+          return new Response(new ReadableStream({ start(controller) {
+            controller.enqueue(encoder.encode(encodeEvents([{ type: 'response.web_search_call.searching', item_id: 'ws_test' }])))
+            globalThis.finishWebSearch = () => {
+              controller.enqueue(encoder.encode(encodeEvents([
+                { type: 'response.web_search_call.completed', item_id: 'ws_test' },
+                { type: 'response.output_text.delta', delta: text },
+                { type: 'response.completed', response: { output } },
+              ])))
+              controller.close()
+            }
+          } }), { headers })
+        }
         const events = isText ? [
           { type: 'response.output_text.delta', delta: '熟能生巧。' }, { type: 'response.completed' },
         ] : [
@@ -261,9 +313,7 @@ async function run() {
           { type: 'response.output_text.delta', delta: '```js\nconst x = 1\n```' },
           { type: 'response.completed' },
         ]
-        return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), {
-          headers: { 'content-type': 'text/event-stream' },
-        })
+        return new Response(encodeEvents(events), { headers })
       }
     })
 
@@ -484,9 +534,20 @@ async function run() {
     await cropAgain(() => chat.getByRole('button', { name: '添加截图', exact: true }).click())
     await input.fill('单独的问题')
     await input.press('Enter')
+    await chat.getByText('正在搜索网页…', { exact: true }).waitFor()
+    await application.evaluate(() => globalThis.finishWebSearch())
     await chat.locator('pre code').first().waitFor()
     await chat.getByRole('button', { name: '停止生成' }).waitFor({ state: 'hidden' })
-    assert.equal(await application.evaluate(() => globalThis.smokeRequests[6].input.length), 1)
+    const searchRequest = await application.evaluate(() => globalThis.smokeRequests[6])
+    assert.equal(searchRequest.input.length, 1)
+    assert.deepEqual(searchRequest.tools, [{ type: 'web_search' }])
+    assert.equal(searchRequest.tool_choice, 'auto')
+    await chat.getByRole('link', { name: '发布记录', exact: true }).click()
+    assert.equal(await application.evaluate(() => globalThis.openedUpdate), 'https://example.org/releases')
+    await chat.getByRole('link', { name: '版本发布页', exact: true }).waitFor()
+    assert.equal(await chat.evaluate(async () => (await window.desktop.openSource('file:///C:/test.txt')).ok), false)
+    assert.equal(await chat.evaluate(async () => (await window.desktop.openSource('https://example.org/not-cited')).ok), false)
+    console.log('PASS optional web search, progress, and cited links opening through the desktop shell')
 
     await chat.getByRole('button', { name: '历史对话', exact: true }).click()
     const historySearch = chat.getByRole('textbox', { name: '搜索对话' })
@@ -711,6 +772,9 @@ async function run() {
     await afterRestart.getByRole('button', { name: '历史对话', exact: true }).click()
     await afterRestart.locator('.history-item').filter({ hasText: '单独的问题' }).waitFor()
     assert.equal(await afterRestart.locator('.history-item').filter({ hasText: '不用截图的第一问' }).count(), 0)
+    await afterRestart.locator('.history-item').filter({ hasText: '单独的问题' }).click()
+    await afterRestart.getByRole('link', { name: '版本发布页', exact: true }).waitFor()
+    await afterRestart.getByRole('button', { name: '历史对话', exact: true }).click()
     await afterRestart.getByRole('textbox', { name: '搜索对话' }).fill('公式')
     await afterRestart.locator('.history-item').filter({ hasText: '这是一个公式' }).first().click()
     await afterRestart.getByText('对比这两张图', { exact: true }).waitFor()
@@ -731,6 +795,62 @@ async function run() {
     assert.deepEqual(resumedRequest.input.slice(0, comparison.length), comparison)
     assert.equal(resumedRequest.input.at(-1).content, '重启后的追问')
     console.log('PASS restart restores screenshots and model context from local history')
+
+    const project = join(profile, 'fixture-project')
+    await mkdir(project)
+    await writeFile(join(profile, 'outside.txt'), 'outside project')
+    await writeFile(join(project, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }))
+    await writeFile(join(project, 'value.cjs'), '// project fixture\r\nmodule.exports = 1\r\n')
+    await writeFile(join(project, 'value.test.cjs'), `const assert = require('node:assert/strict')\nconst test = require('node:test')\ntest('validates the changed value', () => assert.equal(require('./value.cjs'), 2))\n`)
+    await application.evaluate(({ dialog }, project) => {
+      globalThis.pickerOptions = []
+      dialog.showOpenDialog = async (_window, options) => {
+        globalThis.pickerOptions.push(options)
+        return globalThis.pickerOptions.length === 1 ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: [project] }
+      }
+      globalThis.codingRequests = []
+      globalThis.fetch = async (_url, options) => {
+        const request = JSON.parse(options.body)
+        const index = globalThis.codingRequests.push(request)
+        const call = (name, args, n) => ({ type: 'function_call', id: `fc_${index}_${n}`, call_id: `call_${index}_${n}`,
+          name, arguments: JSON.stringify(args), status: 'completed' })
+        const output = index === 1 ? [call('list_directory', { path: '.' }, 1), call('read_file', { path: 'value.cjs' }, 2),
+          call('read_file', { path: '../outside.txt' }, 3)] : index === 2 ? [call('edit_file', {
+          path: 'value.cjs', old_text: '// project fixture\nmodule.exports = 1', new_text: '// project fixture\nmodule.exports = 2',
+        }, 1), call('create_file', { path: 'note.md', content: 'fixture note' }, 2)]
+          : index === 3 ? [call('run_tests', { path: '.' }, 1)]
+            : [{ type: 'message', id: 'msg_coding', status: 'completed', role: 'assistant',
+              content: [{ type: 'output_text', text: '已修改项目，测试通过。', annotations: [] }] }]
+        return Response.json({ id: `resp_${index}`, object: 'response', status: 'completed', output })
+      }
+    }, project)
+    const chooseProject = afterRestart.getByRole('button', { name: '选择项目文件夹', exact: true })
+    assert.equal(await chooseProject.locator('svg.lucide-plus').count(), 1)
+    assert.equal(await chooseProject.evaluate((button) => button.previousElementSibling.textContent.trim()), '历史对话')
+    await chooseProject.click()
+    assert.equal((await afterRestart.evaluate(() => window.desktop.readChat())).project, undefined)
+    const projectOpened = application.waitForEvent('window', { predicate: (page) => page !== afterRestart && page.url().endsWith('#chat'), timeout: 10_000 })
+    await chooseProject.click()
+    const coding = await projectOpened
+    await coding.locator('.project-directory').waitFor()
+    assert.deepEqual(await application.evaluate(() => globalThis.pickerOptions.map((options) => options.properties)), [['openDirectory'], ['openDirectory']])
+    const codingInput = coding.getByRole('textbox', { name: '输入你的问题' })
+    await codingInput.fill('把项目里的值改成 2，运行测试。')
+    await codingInput.press('Enter')
+    await coding.getByText('已修改项目，测试通过。', { exact: true }).waitFor()
+    await coding.locator('.project-actions summary').click()
+    await coding.getByText('npm test', { exact: false }).first().waitFor()
+    assert.match(await coding.locator('.project-actions').innerText(), /退出码 0/)
+    assert.equal(await readFile(join(project, 'value.cjs'), 'utf8'), '// project fixture\r\nmodule.exports = 2\r\n')
+    assert.equal(await readFile(join(project, 'note.md'), 'utf8'), 'fixture note')
+    const codingRequests = await application.evaluate(() => globalThis.codingRequests)
+    const outputs = codingRequests[1].input.filter(({ type }) => type === 'function_call_output').map(({ output }) => JSON.parse(output))
+    assert.match(outputs[1].content, /module.exports = 1/)
+    assert.ok(outputs[2].error)
+    assert.equal(await readFile(join(profile, 'outside.txt'), 'utf8'), 'outside project')
+    await coding.getByRole('button', { name: '返回截图问答', exact: true }).click()
+    await afterRestart.getByText('继续回答', { exact: true }).waitFor()
+    console.log('PASS project picker placement and cancellation, local read/edit/create, real npm test, and return to screenshot chat')
   } finally {
     if (browser) await browser.close()
     if (application) await application.close()
