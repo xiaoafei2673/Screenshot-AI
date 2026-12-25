@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>ScreenAI · 主题方向提案 v3</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  background: #E6E6E2;
+  color: #1A1A1A;
+  padding: 52px 44px 90px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.head { max-width: 1080px; margin: 0 auto 44px; }
+.head h1 { font-family: Georgia, "Songti SC", "SimSun", serif; font-size: 30px; font-weight: 400; letter-spacing: 0.01em; margin-bottom: 14px; }
+.head p { font-size: 13.5px; color: #5E5E5A; line-height: 1.85; max-width: 720px; }
+.head .note { margin-top: 14px; padding-left: 14px; border-left: 2px solid #B03A2A; font-size: 12.5px; color: #6E6E68; line-height: 1.8; max-width: 700px; }
+
+.block { max-width: 1080px; margin: 0 auto 60px; }
+
+.bhead { display: flex; align-items: baseline; gap: 14px; margin-bottom: 8px; }
+.bhead h2 { font-family: Georgia, "Songti SC", serif; font-size: 20px; font-weight: 400; letter-spacing: 0.02em; }
+.bhead .no { font-family: Georgia, serif; font-size: 11px; letter-spacing: 0.2em; color: #9A9A94; }
+.bhead .tag { margin-left: auto; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #8A8A84; }
+.bdesc { font-size: 13px; color: #5E5E5A; line-height: 1.8; margin-bottom: 22px; max-width: 800px; }
+
+.stage { display: grid; grid-template-columns: 1fr 252px; gap: 26px; align-items: start; }
+
+.win { border-radius: 3px; overflow: hidden; display: flex; flex-direction: column; height: 546px; }
+
+.spec { display: flex; flex-direction: column; gap: 16px; }
+.spec-card { background: #FBFBF9; border: 1px solid #DCDCD6; border-radius: 3px; padding: 14px 15px; }
+.spec-card h5 { font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: #9A9A94; font-weight: 500; margin-bottom: 11px; }
+.sw { display: flex; align-items: center; gap: 9px; margin-bottom: 7px; }
+.sw i { width: 26px; height: 15px; border-radius: 1px; flex: none; border: 1px solid rgba(0,0,0,0.08); }
+.sw span { font-size: 10.5px; color: #6E6E68; letter-spacing: 0.03em; }
+.spec-card ul { list-style: none; }
+.spec-card li { font-size: 11.5px; color: #55554F; line-height: 1.7; padding-left: 11px; position: relative; margin-bottom: 6px; }
+.spec-card li::before { content: ""; position: absolute; left: 0; top: 6px; width: 3px; height: 3px; background: #BDBDB6; }
+
+/* ========== D1 晨读 ========== */
+.d1 { --p: #FAF6EE; --card: #FFFDF7; --ink: #241E17; --sub: #8C8172; --line: #E8E0D2; --acc: #B03A2A; --soft: #F3E4DD; background: var(--p); border: 1px solid #DED6C7; }
+.d1 .bar { height: 54px; flex: none; display: flex; align-items: center; padding: 0 22px; border-bottom: 1px solid var(--line); background: var(--p); }
+.d1 .brand { font-family: Georgia, "Songti SC", serif; font-size: 16px; letter-spacing: 0.04em; color: var(--ink); }
+.d1 .nav { margin-left: auto; display: flex; gap: 20px; }
+.d1 .nav span { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--sub); }
+.d1 .nav span.on { color: var(--acc); }
+.d1 .body { flex: 1; padding: 30px 34px 10px; }
+.d1 .qmark { font-family: Georgia, serif; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--acc); margin-bottom: 10px; }
+.d1 .thumb { height: 104px; background: var(--card); border: 1px solid var(--line); border-radius: 2px; display: grid; place-items: center; margin-bottom: 14px; }
+.d1 .qtext { font-size: 14.5px; line-height: 1.7; color: var(--ink); }
+.d1 .divider { height: 1px; background: var(--line); margin: 26px 0 22px; position: relative; }
+.d1 .divider::after { content: ""; position: absolute; left: 0; top: -1px; width: 34px; height: 3px; background: var(--acc); }
+.d1 .alabel { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.d1 .alabel span { font-family: Georgia, serif; font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--sub); }
+.d1 .ans { font-family: Georgia, "Songti SC", "SimSun", serif; font-size: 15.5px; line-height: 2.05; color: #2C251C; }
+.d1 .ans b { font-weight: 400; color: var(--acc); }
+.d1 .foot { flex: none; padding: 14px 34px 22px; }
+.d1 .input { display: flex; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.d1 .input span { flex: 1; font-size: 13px; color: var(--sub); font-style: italic; }
+.d1 .input .go { font-family: Georgia, serif; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--acc); }
+
+/* ========== D2 靛金 ========== */
+.d2 { --p: #10132A; --card: #171B36; --ink: #EEEFF8; --sub: #8B90B2; --line: #262B4A; --acc: #CFA25A; background: var(--p); border: 1px solid #2A2F50; }
+.d2 .bar { height: 54px; flex: none; display: flex; align-items: center; padding: 0 20px; border-bottom: 1px solid var(--line); position: relative; }
+.d2 .bar::after { content: ""; position: absolute; left: 0; bottom: -1px; width: 100%; height: 1px; background: linear-gradient(90deg, var(--acc) 0%, var(--acc) 12%, transparent 34%); opacity: 0.55; }
+.d2 .brand { font-size: 14.5px; font-weight: 300; letter-spacing: 0.03em; color: var(--ink); }
+.d2 .brand em { font-style: normal; color: var(--acc); font-weight: 400; }
+.d2 .live { margin-left: auto; display: flex; align-items: center; gap: 7px; }
+.d2 .live i { width: 5px; height: 5px; border-radius: 50%; background: var(--acc); }
+.d2 .live span { font-size: 9.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--sub); }
+.d2 .body { flex: 1; padding: 28px 28px 10px; }
+.d2 .qwrap { display: flex; justify-content: flex-end; }
+.d2 .q { max-width: 76%; }
+.d2 .thumb { height: 96px; background: #0B0E20; border: 1px solid var(--line); display: grid; place-items: center; margin-bottom: 12px; }
+.d2 .qtext { text-align: right; font-size: 13.5px; line-height: 1.7; color: var(--ink); }
+.d2 .a { margin-top: 28px; display: grid; grid-template-columns: 20px 1fr; gap: 14px; }
+.d2 .anum { font-family: Georgia, serif; font-size: 13px; color: var(--acc); letter-spacing: 0.05em; padding-top: 1px; }
+.d2 .abody { font-size: 13.5px; line-height: 1.95; color: #DCDEF0; }
+.d2 .abody p + p { margin-top: 9px; }
+.d2 .abody .k { color: var(--ink); border-bottom: 1px solid rgba(207,162,90,0.4); padding-bottom: 1px; }
+.d2 .foot { flex: none; padding: 12px 24px 22px; }
+.d2 .input { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); background: var(--card); padding: 12px 14px; }
+.d2 .input span { flex: 1; font-size: 13px; color: var(--sub); }
+.d2 .send { width: 30px; height: 30px; border: 1px solid var(--acc); display: grid; place-items: center; color: var(--acc); }
+
+/* ========== D3 石墨 ========== */
+.d3 { --p: #F1F1EF; --card: #FFFFFF; --ink: #0C0C0C; --sub: #767676; --line: #D6D6D2; --acc: #E2481F; background: var(--p); border: 1px solid #C8C8C2; }
+.d3 .bar { height: 48px; flex: none; display: flex; align-items: center; padding: 0 18px; border-bottom: 1.5px solid var(--ink); background: var(--p); }
+.d3 .brand { font-size: 12px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.d3 .brand i { width: 4px; height: 14px; background: var(--acc); }
+.d3 .idx { margin-left: auto; font-family: "Consolas", monospace; font-size: 10px; letter-spacing: 0.1em; color: var(--sub); }
+.d3 .tabbar { flex: none; display: flex; border-bottom: 1px solid var(--line); }
+.d3 .tabbar span { font-family: "Consolas", monospace; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; padding: 11px 16px; color: var(--sub); border-right: 1px solid var(--line); }
+.d3 .tabbar span.on { color: var(--ink); background: var(--card); border-bottom: 2px solid var(--acc); margin-bottom: -1px; }
+.d3 .body { flex: 1; padding: 24px 20px 8px; display: flex; flex-direction: column; gap: 18px; }
+.d3 .q { align-self: flex-end; max-width: 74%; background: var(--card); border: 1px solid var(--ink); }
+.d3 .thumb { height: 88px; border-bottom: 1px solid var(--line); display: grid; place-items: center; }
+.d3 .qtext { padding: 10px 12px; font-size: 13px; line-height: 1.6; color: var(--ink); }
+.d3 .a { display: grid; grid-template-columns: 34px 1fr; gap: 0; border-left: 2px solid var(--acc); }
+.d3 .ano { font-family: "Consolas", monospace; font-size: 10px; color: var(--sub); padding: 2px 0 0 8px; letter-spacing: 0.08em; }
+.d3 .abody { font-size: 13px; line-height: 1.85; color: #1A1A1A; padding-left: 2px; }
+.d3 .abody p + p { margin-top: 7px; }
+.d3 .abody .k { font-family: "Consolas", monospace; font-size: 12px; background: var(--p); border: 1px solid var(--line); padding: 0 4px; }
+.d3 .foot { flex: none; padding: 12px 20px 20px; }
+.d3 .input { display: flex; align-items: center; border: 1.5px solid var(--ink); background: var(--card); }
+.d3 .input span { flex: 1; padding: 11px 12px; font-size: 12.5px; color: var(--sub); }
+.d3 .go { background: var(--ink); color: #FFF; font-family: "Consolas", monospace; font-size: 10px; letter-spacing: 0.16em; padding: 0 14px; height: 38px; display: grid; place-items: center; }
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1>ScreenAI 主题方向 · 三个提案</h1>
+  <p>上一版的问题不是配色不够好,而是没有立场。「中性灰 + 一个蓝紫点缀」是最典型的 AI 生成风格:安全、无色温、不敢表达。高级感来自三个东西——有温度的色彩立场、敢用的明暗对比、以及克制到极致的强调色占比。</p>
+  <p class="note">三个方向对应三种产品人格。选方向,不选颜色;颜色可以微调,方向决定整个产品看起来「是谁」。</p>
+</div>
+
+<div class="block">
+  <div class="bhead">
+    <span class="no">01</span>
+    <h2>晨读</h2>
+    <span class="tag">Warm paper · Editorial</span>
+  </div>
+  <p class="bdesc">米纸底 + 墨黑衬线正文 + 朱砂强调。把界面做成一本打开的笔记:解答用衬线字体排印,像印在纸上;UI 骨架用无衬线。这是最有「人文产品」气质的方向,适合学习场景,也是最不像 AI 生成的。</p>
+  <div class="stage">
+    <div class="win d1">
+      <div class="bar">
+        <div class="brand">Screenshot AI</div>
+        <div class="nav"><span class="on">对话</span><span>历史</span><span>设置</span></div>
+      </div>
+      <div class="body">
+        <div class="qmark">提问 · 17:24</div>
+        <div class="thumb">
+          <svg width="196" height="76" viewBox="0 0 196 76" fill="none">
+            <path d="M14 10V66H186" stroke="#B0A695" stroke-width="0.8" opacity=".5"/>
+            <path d="M44 20C72 60 124 60 152 20" stroke="#B03A2A" stroke-width="1.4" stroke-linecap="round" opacity=".85"/>
+            <circle cx="98" cy="46" r="2.4" fill="#B03A2A"/>
+          </svg>
+        </div>
+        <p class="qtext">这道函数题怎么做?</p>
+        <div class="divider"></div>
+        <div class="alabel"><span>解答</span></div>
+        <p class="ans">先看定义域,再判断单调性,最后求极值。令 <b>f′(x) = 0</b>,得到临界点后列表讨论即可。</p>
+      </div>
+      <div class="foot">
+        <div class="input"><span>继续追问…</span><span class="go">发送</span></div>
+      </div>
+    </div>
+
+    <div class="spec">
+      <div class="spec-card">
+        <h5>色板</h5>
+        <div class="sw"><i style="background:#FAF6EE"></i><span>#FAF6EE 纸</span></div>
+        <div class="sw"><i style="background:#241E17"></i><span>#241E17 墨</span></div>
+        <div class="sw"><i style="background:#B03A2A"></i><span>#B03A2A 朱砂</span></div>
+        <div class="sw"><i style="background:#8C8172"></i><span>#8C8172 灰褐</span></div>
+        <div class="sw"><i style="background:#E8E0D2"></i><span>#E8E0D2 纸纹线</span></div>
+      </div>
+      <div class="spec-card">
+        <h5>关键决策</h5>
+        <ul>
+          <li>解答区用衬线 15.5px / 行高 2.05,像书的排版</li>
+          <li>无气泡、无圆角:只有横线与一道朱砂短杠</li>
+          <li>朱砂仅占画面 3%,出现即焦点</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="block">
+  <div class="bhead">
+    <span class="no">02</span>
+    <h2>靛金</h2>
+    <span class="tag">Deep indigo · Late night</span>
+  </div>
+  <p class="bdesc">真正的深夜色——不是灰蓝,是带紫的深靛,配一道金线。暗面够暗(近黑),亮面够亮,对比拉开才有质感。金色只做细线和小字号数字,不铺面积。这个方向适合「深夜刷题」的场景暗示。</p>
+  <div class="stage">
+    <div class="win d2">
+      <div class="bar">
+        <div class="brand">Screenshot <em>AI</em></div>
+        <div class="live"><i></i><span>Ready</span></div>
+      </div>
+      <div class="body">
+        <div class="qwrap">
+          <div class="q">
+            <div class="thumb">
+              <svg width="180" height="68" viewBox="0 0 180 68" fill="none">
+                <path d="M12 8V58H172" stroke="#8B90B2" stroke-width="0.8" opacity=".32"/>
+                <path d="M40 18C66 54 114 54 140 18" stroke="#CFA25A" stroke-width="1.4" stroke-linecap="round"/>
+                <circle cx="90" cy="42" r="2.2" fill="#CFA25A"/>
+              </svg>
+            </div>
+            <p class="qtext">这道函数题怎么做?</p>
+          </div>
+        </div>
+        <div class="a">
+          <div class="anum">01</div>
+          <div class="abody">
+            <p>先看定义域,再判断单调性,最后求极值。</p>
+            <p>令 <span class="k">f′(x) = 0</span>,得到临界点后列表讨论即可。</p>
+          </div>
+        </div>
+      </div>
+      <div class="foot">
+        <div class="input">
+          <span>继续追问…</span>
+          <div class="send"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="spec">
+      <div class="spec-card">
+        <h5>色板</h5>
+        <div class="sw"><i style="background:#10132A"></i><span>#10132A 靛</span></div>
+        <div class="sw"><i style="background:#171B36"></i><span>#171B36 卡片</span></div>
+        <div class="sw"><i style="background:#EEEFF8"></i><span>#EEEFF8 亮字</span></div>
+        <div class="sw"><i style="background:#CFA25A"></i><span>#CFA25A 金</span></div>
+        <div class="sw"><i style="background:#262B4A"></i><span>#262B4A 分线</span></div>
+      </div>
+      <div class="spec-card">
+        <h5>关键决策</h5>
+        <ul>
+          <li>底色压到 10% 明度,不用灰蓝避免塑料感</li>
+          <li>金线只做 1px 和 9.5px 大写字母</li>
+          <li>按钮用描边而非填充,避免彩色块</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="block">
+  <div class="bhead">
+    <span class="no">03</span>
+    <h2>石墨</h2>
+    <span class="tag">Graphite · Swiss grid</span>
+  </div>
+  <p class="bdesc">瑞士网格式的精确感:锐角、粗黑线、等宽字体标注、编号系统。信号橙只出现在一根 4px 竖条和一条左边线上。这个方向最像「工作室出品」,冷、准、有秩序,适合技术型用户。</p>
+  <div class="stage">
+    <div class="win d3">
+      <div class="bar">
+        <div class="brand"><i></i>SCREENSHOT AI</div>
+        <div class="idx">NO. 0412 / 17:24</div>
+      </div>
+      <div class="tabbar"><span class="on">Chat</span><span>History</span><span>Settings</span></div>
+      <div class="body">
+        <div class="q">
+          <div class="thumb">
+            <svg width="176" height="66" viewBox="0 0 176 66" fill="none">
+              <path d="M10 8V56H168" stroke="#767676" stroke-width="1"/>
+              <path d="M38 18C64 52 112 52 138 18" stroke="#E2481F" stroke-width="2" stroke-linecap="square"/>
+              <circle cx="88" cy="41" r="3" fill="#0C0C0C"/>
+            </svg>
+          </div>
+          <p class="qtext">这道函数题怎么做?</p>
+        </div>
+        <div class="a">
+          <div class="ano">RES</div>
+          <div class="abody">
+            <p>先看定义域,再判断单调性,最后求极值。</p>
+            <p>令 <span class="k">f'(x)=0</span>,得到临界点后列表讨论即可。</p>
+          </div>
+        </div>
+      </div>
+      <div class="foot">
+        <div class="input"><span>继续追问…</span><div class="go">Send</div></div>
+      </div>
+    </div>
+
+    <div class="spec">
+      <div class="spec-card">
+        <h5>色板</h5>
+        <div class="sw"><i style="background:#F1F1EF"></i><span>#F1F1EF 灰纸</span></div>
+        <div class="sw"><i style="background:#0C0C0C"></i><span>#0C0C0C 石墨</span></div>
+        <div class="sw"><i style="background:#E2481F"></i><span>#E2481F 信号橙</span></div>
+        <div class="sw"><i style="background:#767676"></i><span>#767676 标注灰</span></div>
+        <div class="sw"><i style="background:#D6D6D2"></i><span>#D6D6D2 网格线</span></div>
+      </div>
+      <div class="spec-card">
+        <h5>关键决策</h5>
+        <ul>
+          <li>圆角全部归零,只留 0 / 1px 的直线</li>
+          <li>标签用等宽字体大写 + 0.14em 字距</li>
+          <li>信号橙仅一根竖条,永不填充大面积</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

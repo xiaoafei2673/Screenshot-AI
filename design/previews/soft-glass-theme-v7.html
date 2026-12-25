@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ScreenAI · 柔光玻璃主题方案 v7</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    color: #2f3336;
+    background: radial-gradient(900px 600px at 12% 0%, #fffdfb 0%, transparent 70%), #f6f4f1;
+    overflow-x: hidden;
+  }
+  .stage { max-width: 980px; margin: 0 auto; padding: 44px 28px 56px; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 22px; }
+  .head h1 { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: -.03em; }
+  .head span { font-size: 11px; letter-spacing: .12em; color: #92979a; }
+  .glass {
+    position: relative;
+    background: linear-gradient(135deg, rgba(255,255,255,.9), rgba(255,255,255,.62));
+    border: 1px solid rgba(255,255,255,.96);
+    border-radius: 20px;
+    box-shadow: 0 10px 26px rgba(72,80,90,.07), inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(255,255,255,.72);
+    -webkit-backdrop-filter: blur(18px) saturate(135%); backdrop-filter: blur(18px) saturate(135%);
+    overflow: hidden;
+  }
+  .mint {
+    background:
+      radial-gradient(circle at 84% 84%, rgba(183,226,212,.62), transparent 62%),
+      linear-gradient(135deg, rgba(255,255,255,.92), rgba(255,255,255,.6));
+  }
+  .pink {
+    background:
+      radial-gradient(circle at 78% 22%, rgba(246,199,201,.58), transparent 60%),
+      linear-gradient(135deg, rgba(255,255,255,.92), rgba(255,255,255,.6));
+  }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .app { height: 360px; padding: 18px; display: flex; flex-direction: column; }
+  .app-bar { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,.85); }
+  .app-bar strong { font-size: 13px; font-weight: 600; }
+  .app-bar small { font-size: 10px; letter-spacing: .1em; color: #92979a; }
+  .chat-body { flex: 1; padding-top: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .bubble { align-self: flex-end; width: 76%; padding: 9px; border-radius: 14px; background: rgba(255,255,255,.72); border: 1px solid rgba(255,255,255,.95); box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(72,80,90,.05); }
+  .bubble .img { height: 64px; border-radius: 8px; background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(232,244,239,.7)); }
+  .bubble p { margin: 8px 2px 1px; font-size: 12px; }
+  .reply { padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.62); border: 1px solid rgba(255,255,255,.95); box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(72,80,90,.05); }
+  .reply .k { font-size: 10px; letter-spacing: .1em; color: #92979a; margin-bottom: 7px; }
+  .reply p { margin: 0 0 6px; font-size: 12px; line-height: 1.6; }
+  .reply code { font-family: Consolas, monospace; font-size: 12px; }
+  .composer { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 13px; border-radius: 999px; background: rgba(255,255,255,.75); border: 1px solid rgba(255,255,255,.96); box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(72,80,90,.05); }
+  .composer span { flex: 1; font-size: 11px; color: #9a9fa2; }
+  .round { width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(255,255,255,.95); background: linear-gradient(135deg,#cbe8df,#e7f4ef); color: #4b6f64; display: grid; place-items: center; }
+  .set-body { padding-top: 14px; display: grid; gap: 10px; }
+  .set-row { display: flex; align-items: center; justify-content: space-between; min-height: 30px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.62); border: 1px solid rgba(255,255,255,.95); box-shadow: inset 0 1px 0 #fff; font-size: 11px; }
+  .mini { display: flex; gap: 4px; }
+  .mini button { border: 1px solid rgba(255,255,255,.95); border-radius: 999px; padding: 4px 9px; font-size: 10px; background: rgba(255,255,255,.7); color: #6d7478; }
+  .mini button.on { background: linear-gradient(135deg,#cbe8df,#e7f4ef); color: #4b6f64; border-color: rgba(255,255,255,1); }
+  .field { width: 100%; height: 28px; padding: 0 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,.95); background: rgba(255,255,255,.68); font-size: 10px; outline: none; }
+  .tiny-pill { border: 1px solid rgba(255,255,255,.96); border-radius: 999px; padding: 4px 10px; font-size: 10px; background: rgba(255,255,255,.72); color: #6d7478; }
+  .components { margin-top: 18px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+  .comp { min-height: 116px; padding: 15px; }
+  .comp h3 { margin: 0 0 14px; font-size: 10px; font-weight: 500; letter-spacing: .12em; color: #92979a; }
+  .seg { display: flex; gap: 3px; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.62); border: 1px solid rgba(255,255,255,.96); }
+  .seg button { border: 0; border-radius: 999px; padding: 5px 9px; font-size: 10px; background: transparent; color: #798084; }
+  .seg button.on { background: linear-gradient(135deg,#cbe8df,#e7f4ef); color: #4b6f64; box-shadow: 0 2px 6px rgba(90,130,118,.12); }
+  .slider { height: 5px; border-radius: 999px; background: linear-gradient(90deg,#cbe8df 58%,rgba(255,255,255,.75) 58%); border: 1px solid rgba(255,255,255,.9); margin: 18px 0; }
+  .slider span { display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; margin: -6px 0 0 58%; transform: translateX(-50%); box-shadow: 0 2px 6px rgba(72,80,90,.14); }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tab { border: 1px solid rgba(255,255,255,.96); border-radius: 999px; padding: 5px 9px; font-size: 10px; background: rgba(255,255,255,.72); color: #798084; }
+  .tab.on { background: rgba(255,255,255,.92); color: #3f464a; box-shadow: 0 2px 6px rgba(72,80,90,.07); }
+  .switch { width: 40px; height: 23px; border-radius: 999px; padding: 3px; display: flex; justify-content: flex-end; border: 1px solid rgba(255,255,255,.96); box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 2px 6px rgba(72,80,90,.06); }
+  .switch.m { background: linear-gradient(135deg,#cbe8df,#e7f4ef); }
+  .switch.p { background: linear-gradient(135deg,#f6d7d8,#fbe9e9); }
+  .switch i { width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(72,80,90,.16); }
+  .note { margin-top: 16px; font-size: 11px; color: #9a9fa2; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="head"><h1>柔光玻璃 · ScreenAI</h1><span>玻璃材质与色彩展开</span></div>
+    <div class="grid">
+      <div class="glass app mint">
+        <div class="app-bar"><strong>对话</strong><small>SCREENSHOT AI</small></div>
+        <div class="chat-body">
+          <div class="bubble"><div class="img"></div><p>这条抛物线的最低点在哪？</p></div>
+          <div class="reply"><div class="k">回答</div><p>最低点是 <strong>(2, −1)</strong>。</p><p><code>y = (x − 2)² − 1</code></p></div>
+        </div>
+        <div class="composer"><span>继续提问…</span><div class="round">→</div></div>
+      </div>
+      <div class="glass app pink">
+        <div class="app-bar"><strong>设置</strong><small>SCREENSHOT AI</small></div>
+        <div class="set-body">
+          <div class="set-row"><span>截图模式</span><div class="mini"><button>截图提问</button><button class="on">学习模式</button></div></div>
+          <div class="set-row"><span>界面外观</span><div class="mini"><button>冰川蓝</button><button>柔光玻璃</button></div></div>
+          <input class="field" value="https://api.deepseek.com" />
+          <input class="field" value="deepseek-flash" />
+          <div class="set-row"><span>划词翻译</span><button class="tiny-pill">已开启</button></div>
+          <div class="set-row"><span>软件更新</span><span>v2.0.5</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="components">
+      <div class="glass comp mint"><h3>分段控件</h3><div class="seg"><button class="on">截图提问</button><button>学习模式</button></div></div>
+      <div class="glass comp"><h3>滑块</h3><div class="slider"><span></span></div></div>
+      <div class="glass comp pink"><h3>标签页</h3><div class="tabs"><button class="tab on">Tab 1</button><button class="tab">Tab 2</button><button class="tab">Tab 3</button></div></div>
+      <div class="glass comp mint"><h3>开关 · 薄荷</h3><div class="switch m"><i></i></div></div>
+      <div class="glass comp pink"><h3>开关 · 淡粉</h3><div class="switch p"><i></i></div></div>
+    </div>
+    <div class="note">仅设计稿预览，未改动项目代码</div>
+  </div>
+</body>
+</html>

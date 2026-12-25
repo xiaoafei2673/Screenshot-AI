@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ScreenAI · 柔光玻璃主题方案 v6</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    color: #20242b;
+    background:
+      radial-gradient(680px 680px at 10% 12%, rgba(135,226,210,.78), transparent 68%),
+      radial-gradient(720px 720px at 90% 6%, rgba(172,140,255,.60), transparent 70%),
+      radial-gradient(760px 760px at 14% 92%, rgba(255,176,182,.62), transparent 70%),
+      radial-gradient(700px 700px at 86% 94%, rgba(116,202,236,.60), transparent 70%),
+      linear-gradient(135deg,#e9e4de 0%,#dbe4e3 50%,#d5dae7 100%);
+    overflow-x: hidden;
+  }
+  .orb { position: fixed; border-radius: 50%; filter: blur(58px); pointer-events: none; opacity: .8; }
+  .o1 { width: 360px; height: 360px; left: -60px; top: 30px; background: #8fe3d4; }
+  .o2 { width: 400px; height: 400px; right: -80px; top: -60px; background: #b49cff; }
+  .o3 { width: 420px; height: 420px; left: 4%; bottom: -130px; background: #ffb6bd; }
+  .o4 { width: 380px; height: 380px; right: 2%; bottom: -90px; background: #78cbea; }
+  .streak { position: fixed; top: -20%; left: 18%; width: 380px; height: 150%; transform: rotate(24deg); background: linear-gradient(90deg, transparent, rgba(255,255,255,.48), transparent); filter: blur(38px); pointer-events: none; }
+  .stage { position: relative; z-index: 1; min-height: 100vh; display: flex; gap: 38px; justify-content: center; align-items: flex-start; padding: 48px 30px 30px; flex-wrap: wrap; }
+  .glass {
+    background: linear-gradient(135deg, rgba(255,255,255,.34), rgba(255,255,255,.13));
+    border: 1.5px solid rgba(255,255,255,.80);
+    box-shadow:
+      0 42px 82px rgba(48,54,74,.22),
+      0 10px 26px rgba(48,54,74,.12),
+      inset 0 1px 0 rgba(255,255,255,1),
+      inset 0 -2px 0 rgba(255,255,255,.48),
+      inset 0 0 0 1px rgba(255,255,255,.28);
+    -webkit-backdrop-filter: blur(42px) saturate(190%); backdrop-filter: blur(42px) saturate(190%);
+  }
+  .window { position: relative; width: 430px; height: 652px; border-radius: 34px; overflow: hidden; display: flex; flex-direction: column; }
+  .window::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 2px; background: linear-gradient(145deg, rgba(255,255,255,.98), rgba(255,255,255,0) 34%, rgba(255,255,255,.18) 64%, rgba(255,255,255,.86)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 5; }
+  .window::after { content: ""; position: absolute; top: -40px; left: 48px; width: 210px; height: 110px; border-radius: 50%; background: radial-gradient(ellipse, rgba(255,255,255,.92), transparent 70%); transform: rotate(-18deg); pointer-events: none; z-index: 5; }
+  .titlebar { height: 58px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; border-bottom: 1px solid rgba(255,255,255,.52); background: rgba(255,255,255,.14); position: relative; z-index: 6; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+  .brand-mark { width: 19px; height: 19px; position: relative; }
+  .brand-mark::before, .brand-mark::after { content: ""; position: absolute; width: 8px; height: 8px; border: 2px solid #5f9c8b; border-radius: 2px; }
+  .brand-mark::before { left: 0; top: 0; border-right: 0; border-bottom: 0; }
+  .brand-mark::after { right: 0; bottom: 0; border-left: 0; border-top: 0; }
+  .win-controls { display: flex; gap: 13px; align-items: center; }
+  .win-controls i { display: block; width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(60,70,75,.3); }
+  .win-controls i:nth-child(2) { border-radius: 2px; }
+  .toolbar { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 18px; position: relative; z-index: 6; }
+  .pill { position: relative; border: 1px solid rgba(255,255,255,.88); border-radius: 999px; padding: 7px 15px; font-size: 12px; color: #4b5358; background: rgba(255,255,255,.54); box-shadow: inset 0 1px 0 rgba(255,255,255,1), 0 4px 12px rgba(70,75,95,.10); overflow: hidden; }
+  .pill.active { color: #fff; border-color: rgba(255,255,255,.95); background: linear-gradient(125deg, #8b6cff 0%, #b07cf2 44%, #5fd8cf 100%); box-shadow: 0 10px 22px rgba(118,93,226,.34), inset 0 1px 0 rgba(255,255,255,.7); }
+  .pill.active::after { content: ""; position: absolute; top: 1px; left: 8%; width: 84%; height: 44%; border-radius: 999px; background: linear-gradient(180deg, rgba(255,255,255,.5), transparent); }
+  .icon-btn { margin-left: auto; width: 31px; height: 31px; border-radius: 50%; border: 1px solid rgba(255,255,255,.9); background: rgba(255,255,255,.55); display: grid; place-items: center; box-shadow: inset 0 1px 0 rgba(255,255,255,1), 0 4px 10px rgba(70,75,95,.09); }
+  .chat { flex: 1; min-height: 0; overflow: auto; padding: 12px 18px 4px; position: relative; z-index: 6; }
+  .wrap { position: relative; isolation: isolate; }
+  .wrap.q { width: 86%; margin-left: auto; }
+  .wrap.a { width: 100%; margin-top: 18px; }
+  .halo { position: absolute; inset: -22px; border-radius: 34px; filter: blur(38px); opacity: .9; z-index: 0; pointer-events: none; }
+  .halo.q { background: radial-gradient(circle at 78% 78%, rgba(255,150,185,.92), rgba(158,124,255,.62) 46%, transparent 74%); }
+  .halo.a { background: radial-gradient(circle at 22% 76%, rgba(112,220,208,.9), rgba(150,138,255,.6) 48%, transparent 74%); }
+  .card { position: relative; z-index: 1; border: 1.5px solid rgba(255,255,255,.9); border-radius: 22px; box-shadow: 0 18px 38px rgba(70,75,95,.14), inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(255,255,255,.5); -webkit-backdrop-filter: blur(26px) saturate(175%); backdrop-filter: blur(26px) saturate(175%); overflow: hidden; }
+  .card::after { content: ""; position: absolute; top: 0; left: 8%; width: 58%; height: 32%; border-radius: 0 0 60% 40%; background: linear-gradient(180deg, rgba(255,255,255,.5), transparent); pointer-events: none; }
+  .question { padding: 10px; background: linear-gradient(145deg, rgba(255,255,255,.58), rgba(228,245,239,.44)); }
+  .shot { height: 116px; border-radius: 14px; background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(229,244,239,.72)); position: relative; overflow: hidden; border: 1px solid rgba(255,255,255,.85); }
+  .shot svg { width: 100%; height: 100%; }
+  .question p { margin: 10px 4px 2px; font-size: 14px; line-height: 1.5; }
+  .answer { padding: 16px 16px 18px; background: linear-gradient(145deg, rgba(255,255,255,.58), rgba(238,232,253,.44)); }
+  .label { display: flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .1em; color: #767e85; margin-bottom: 12px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: linear-gradient(135deg, #8b6cff, #5fd8cf); box-shadow: 0 0 12px rgba(139,108,255,.55); }
+  .answer p { margin: 0 0 10px; font-size: 14px; line-height: 1.7; }
+  .formula { margin-top: 12px; font-family: Consolas, monospace; font-size: 15px; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.65); border: 1px solid rgba(255,255,255,.95); }
+  .composer { flex: none; padding: 12px 18px 18px; position: relative; z-index: 6; }
+  .input { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: 999px; background: rgba(255,255,255,.6); border: 1px solid rgba(255,255,255,.95); box-shadow: inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(255,255,255,.5), 0 10px 22px rgba(70,75,95,.12); }
+  .input span { flex: 1; font-size: 13px; color: #848b91; }
+  .send { width: 36px; height: 36px; border-radius: 50%; border: 1px solid rgba(255,255,255,.95); background: linear-gradient(135deg, #8b6cff, #b07cf2 50%, #5fd8cf); color: #fff; display: grid; place-items: center; position: relative; overflow: hidden; box-shadow: 0 10px 20px rgba(118,93,226,.36), inset 0 1px 0 rgba(255,255,255,.75); }
+  .send::after { content: ""; position: absolute; top: 1px; left: 10%; width: 80%; height: 42%; border-radius: 999px; background: linear-gradient(180deg, rgba(255,255,255,.5), transparent); }
+  .settings { padding: 20px 22px; overflow: auto; position: relative; z-index: 6; }
+  .settings h1 { font-size: 24px; margin: 0 0 16px; letter-spacing: -.03em; }
+  .section { position: relative; padding: 14px; margin-bottom: 12px; border-radius: 20px; border: 1px solid rgba(255,255,255,.9); background: rgba(255,255,255,.46); box-shadow: inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(255,255,255,.5), 0 12px 26px rgba(70,75,95,.11); -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%); }
+  .section h2 { font-size: 14px; margin: 0 0 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; font-size: 13px; }
+  .row + .row { margin-top: 9px; }
+  .seg { display: flex; padding: 3px; border-radius: 999px; background: rgba(255,255,255,.58); border: 1px solid rgba(255,255,255,.92); box-shadow: inset 0 1px 0 rgba(255,255,255,1); }
+  .seg button { border: 0; border-radius: 999px; padding: 5px 12px; font-size: 12px; background: transparent; color: #6a7278; }
+  .seg button.on { background: linear-gradient(125deg, #8b6cff, #5fd8cf); color: #fff; box-shadow: 0 6px 14px rgba(118,93,226,.3), inset 0 1px 0 rgba(255,255,255,.6); }
+  .themes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .theme-chip { border: 1px solid rgba(255,255,255,.9); border-radius: 999px; padding: 5px 10px; font-size: 11px; background: rgba(255,255,255,.58); color: #5f676d; box-shadow: inset 0 1px 0 rgba(255,255,255,1); }
+  .theme-chip.on { color: #fff; border-color: rgba(255,255,255,.95); background: linear-gradient(125deg, #8b6cff, #5fd8cf); box-shadow: 0 6px 14px rgba(118,93,226,.3), inset 0 1px 0 rgba(255,255,255,.6); }
+  .field { width: 100%; height: 34px; padding: 0 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,.9); background: rgba(255,255,255,.6); font-size: 12px; outline: none; box-shadow: inset 0 1px 0 rgba(255,255,255,1); }
+  .primary { border: 1px solid rgba(255,255,255,.95); border-radius: 999px; padding: 8px 18px; font-size: 12px; color: #fff; background: linear-gradient(125deg, #8b6cff, #b07cf2 50%, #5fd8cf); box-shadow: 0 10px 20px rgba(118,93,226,.32), inset 0 1px 0 rgba(255,255,255,.7); }
+  .spec { position: relative; width: 100%; max-width: 898px; padding: 22px 26px; border-radius: 28px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; overflow: hidden; }
+  .spec::before { content: ""; position: absolute; inset: -20px; background: radial-gradient(circle at 14% 24%, rgba(135,226,210,.8), transparent 44%), radial-gradient(circle at 86% 76%, rgba(255,176,182,.75), transparent 44%); filter: blur(26px); pointer-events: none; }
+  .spec > div { position: relative; z-index: 1; }
+  .spec h3 { margin: 0 0 13px; font-size: 11px; letter-spacing: .1em; color: #737b82; font-weight: 500; }
+  .switch { width: 46px; height: 27px; border-radius: 999px; padding: 3px; background: linear-gradient(120deg, #a78cf5, #68d7cd); border: 1px solid rgba(255,255,255,.95); display: flex; justify-content: flex-end; box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 8px 16px rgba(118,93,226,.24); }
+  .switch span { width: 21px; height: 21px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(60,65,85,.28), inset 0 1px 0 rgba(255,255,255,1); }
+  .slider { height: 7px; border-radius: 999px; background: linear-gradient(90deg, #a78cf5 62%, rgba(255,255,255,.7) 62%); position: relative; margin: 14px 0; border: 1px solid rgba(255,255,255,.9); box-shadow: inset 0 1px 2px rgba(60,65,85,.12); }
+  .slider span { position: absolute; left: 62%; top: 50%; transform: translate(-50%,-50%); width: 19px; height: 19px; border-radius: 50%; background: #fff; border: 1px solid rgba(255,255,255,1); box-shadow: 0 2px 9px rgba(60,65,85,.28), inset 0 1px 0 rgba(255,255,255,1); }
+  .mini-tabs { display: flex; gap: 5px; }
+  .mini-tabs button { border: 1px solid rgba(255,255,255,.9); border-radius: 999px; padding: 6px 10px; font-size: 11px; background: rgba(255,255,255,.6); color: #6a7278; box-shadow: inset 0 1px 0 rgba(255,255,255,1); }
+  .mini-tabs button.on { background: linear-gradient(125deg, #8b6cff, #5fd8cf); color: #fff; border-color: rgba(255,255,255,.95); }
+  .gloss-btn { position: relative; border: 1px solid rgba(255,255,255,.95); border-radius: 999px; padding: 8px 16px; font-size: 12px; color: #fff; background: linear-gradient(125deg, #8b6cff, #b07cf2 50%, #5fd8cf); overflow: hidden; box-shadow: 0 10px 20px rgba(118,93,226,.32), inset 0 1px 0 rgba(255,255,255,.75); }
+  .gloss-btn::after { content: ""; position: absolute; top: 1px; left: 6%; width: 88%; height: 44%; border-radius: 999px; background: linear-gradient(180deg, rgba(255,255,255,.55), transparent); }
+  .caption { position: relative; z-index: 2; width: 100%; text-align: center; padding-bottom: 28px; font-size: 12px; color: rgba(55,60,65,.55); }
+</style>
+</head>
+<body>
+  <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="orb o4"></div><div class="streak"></div>
+  <div class="stage">
+    <div class="glass window">
+      <div class="titlebar">
+        <div class="brand"><span class="brand-mark"></span><span>Screenshot AI</span></div>
+        <div class="win-controls"><i></i><i></i><i></i></div>
+      </div>
+      <div class="toolbar">
+        <button class="pill active">新对话</button>
+        <button class="pill">历史对话</button>
+        <div class="icon-btn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#5f9c8b" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5L5 20"/></svg>
+        </div>
+      </div>
+      <div class="chat">
+        <div class="wrap q">
+          <div class="halo q"></div>
+          <div class="card question">
+            <div class="shot">
+              <svg viewBox="0 0 320 116" preserveAspectRatio="none">
+                <path d="M90 20 C120 108, 210 108, 250 20" fill="none" stroke="#6aa5d8" stroke-width="2"/>
+                <circle cx="170" cy="94" r="4" fill="#6aa5d8"/>
+              </svg>
+            </div>
+            <p>这条抛物线的最低点在哪？</p>
+          </div>
+        </div>
+        <div class="wrap a">
+          <div class="halo a"></div>
+          <div class="card answer">
+            <div class="label"><span class="dot"></span><span>回答</span></div>
+            <p>最低点是 <strong>(2, −1)</strong>。</p>
+            <p>把函数写成顶点式，就能直接读出坐标。</p>
+            <div class="formula">y = (x − 2)² − 1</div>
+          </div>
+        </div>
+      </div>
+      <div class="composer">
+        <div class="input"><span>继续提问…</span><button class="send">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button></div>
+      </div>
+    </div>
+
+    <div class="glass window">
+      <div class="titlebar">
+        <div class="brand"><span class="brand-mark"></span><span>Screenshot AI</span></div>
+        <div class="win-controls"><i></i><i></i><i></i></div>
+      </div>
+      <div class="settings">
+        <h1>设置</h1>
+        <div class="section">
+          <h2>模式与快捷键</h2>
+          <div class="row"><span>截图模式</span><div class="seg"><button>截图提问</button><button class="on">学习模式</button></div></div>
+          <div class="row"><span>全局快捷键</span><span>Ctrl + Shift + X</span></div>
+          <div class="row"><span>划词翻译</span><button class="pill">已开启</button></div>
+        </div>
+        <div class="section">
+          <h2>主题</h2>
+          <div class="row"><span>界面外观</span><div class="themes"><button class="theme-chip">冰川蓝</button><button class="theme-chip">薄荷绿</button><button class="theme-chip">浅丁香紫</button><button class="theme-chip">云雾白</button><button class="theme-chip on">柔光玻璃</button></div></div>
+        </div>
+        <div class="section">
+          <h2>AI 模型</h2>
+          <input class="field" value="https://api.deepseek.com" />
+          <div style="height:8px"></div>
+          <input class="field" value="deepseek-flash" />
+          <div style="height:8px"></div>
+          <input class="field" type="password" value="12345678" />
+          <div class="row" style="margin-top:12px"><span></span><button class="primary">测试模型</button></div>
+        </div>
+        <div class="section">
+          <h2>系统</h2>
+          <div class="row"><span>开机自动启动</span><button class="pill">开启</button></div>
+          <div class="row"><span>软件更新</span><span>当前版本 v2.0.5</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass spec">
+      <div><h3>玻璃按钮</h3><button class="gloss-btn">Secondary</button></div>
+      <div><h3>分段控件</h3><div class="seg"><button class="on">截图提问</button><button>学习模式</button></div></div>
+      <div><h3>滑块</h3><div class="slider"><span></span></div></div>
+      <div><h3>标签页</h3><div class="mini-tabs"><button class="on">Tab 1</button><button>Tab 2</button></div></div>
+      <div><h3>开关</h3><div class="switch"><span></span></div></div>
+    </div>
+  </div>
+  <div class="caption">柔光玻璃 v6 · ScreenAI 主题方案预览（仅设计稿，未改动项目代码）</div>
+</body>
+</html>

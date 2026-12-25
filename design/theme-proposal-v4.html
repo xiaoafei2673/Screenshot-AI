@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ScreenAI · 清新多巴胺 主题提案 v4</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  background: #E7E9E2;
+  color: #1B2420;
+  padding: 60px 48px 96px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.doc { max-width: 1200px; margin: 0 auto; }
+
+.head { margin-bottom: 54px; max-width: 760px; }
+.head h1 { font-size: 33px; font-weight: 600; letter-spacing: -0.028em; line-height: 1.25; margin-bottom: 18px; color: #16201B; }
+.head p { font-size: 14px; line-height: 1.9; color: #5D6961; }
+.head p + p { margin-top: 12px; }
+
+.cap { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+.cap .k { font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #8A968C; }
+.cap h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.012em; }
+
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px; margin-bottom: 30px; }
+
+/* ============ 窗口 ============ */
+.win {
+  position: relative;
+  height: 556px;
+  border-radius: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+
+.win.light {
+  --p: #FFFFFF;
+  --chrome: rgba(249, 250, 246, 0.82);
+  --muted: #F4F6F1;
+  --ink: #1B2420;
+  --ink2: #74806F;
+  --hair: rgba(27, 40, 32, 0.085);
+  --mint: #16C79A;
+  --coral: #FF6B57;
+  --butter: #FFBE33;
+  --sky: #3AA0FF;
+  --grape: #9B7BFF;
+  background: var(--p);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 0 0 0.5px rgba(27, 40, 32, 0.10),
+    0 1px 2px rgba(24, 36, 28, 0.05),
+    0 10px 26px -6px rgba(24, 36, 28, 0.10),
+    0 34px 64px -20px rgba(24, 36, 28, 0.16);
+}
+
+.win.dark {
+  --p: #131916;
+  --chrome: rgba(23, 30, 26, 0.86);
+  --muted: #1C241F;
+  --ink: #EFF3ED;
+  --ink2: #98A49B;
+  --hair: rgba(238, 246, 240, 0.11);
+  --mint: #3FE0AE;
+  --coral: #FF8674;
+  --butter: #FFD05C;
+  --sky: #68B8FF;
+  --grape: #B79BFF;
+  background: var(--p);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.6),
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 12px 30px -8px rgba(0, 0, 0, 0.5),
+    0 38px 72px -24px rgba(0, 0, 0, 0.6);
+}
+
+.ambient { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.light .ambient {
+  background:
+    radial-gradient(680px 380px at 88% -6%, rgba(22, 199, 154, 0.10), transparent 62%),
+    radial-gradient(560px 320px at -8% 6%, rgba(255, 190, 51, 0.10), transparent 60%);
+}
+.dark .ambient {
+  background:
+    radial-gradient(680px 380px at 86% -8%, rgba(155, 123, 255, 0.13), transparent 62%),
+    radial-gradient(560px 320px at -6% 8%, rgba(63, 224, 174, 0.10), transparent 60%);
+}
+
+.bar {
+  position: relative; z-index: 1;
+  height: 50px; flex: none;
+  display: flex; align-items: center;
+  padding: 0 12px 0 16px;
+  gap: 11px;
+  background: var(--chrome);
+  backdrop-filter: blur(26px) saturate(1.6);
+  -webkit-backdrop-filter: blur(26px) saturate(1.6);
+  border-bottom: 0.5px solid var(--hair);
+}
+.appicon {
+  width: 24px; height: 24px; flex: none; border-radius: 6.5px;
+  display: grid; place-items: center;
+  background: linear-gradient(150deg, #17C9A0 0%, #45B9FF 100%);
+  box-shadow: 0 1px 2px rgba(16, 120, 100, 0.22), inset 0 0 0 0.5px rgba(255,255,255,0.35);
+}
+.brand { font-size: 13.5px; font-weight: 600; letter-spacing: -0.014em; color: var(--ink); white-space: nowrap; }
+.hairline-v { width: 0.5px; height: 18px; background: var(--hair); flex: none; }
+.viewtabs { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--muted); }
+.viewtabs span { font-size: 11.5px; padding: 4px 10px; border-radius: 7px; color: var(--ink2); }
+.viewtabs span.on { background: var(--p); color: var(--ink); font-weight: 500; box-shadow: 0 1px 2px rgba(20, 32, 26, 0.08); }
+.wctrl { margin-left: auto; display: flex; gap: 1px; }
+.wctrl i { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; color: var(--ink2); font-style: normal; }
+.wctrl i.x { color: #9AA69D; }
+
+.toolbar {
+  position: relative; z-index: 1;
+  height: 42px; flex: none;
+  display: flex; align-items: center; gap: 3px;
+  padding: 0 14px;
+  border-bottom: 0.5px solid var(--hair);
+}
+.toolbar button {
+  display: flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 9px;
+  border: 0; border-radius: 7px;
+  background: transparent;
+  color: var(--ink2);
+  font: inherit; font-size: 12px;
+  letter-spacing: -0.005em;
+}
+.toolbar button.on { color: var(--ink); background: var(--muted); }
+.toolbar .sp { margin-left: auto; }
+
+.chat { position: relative; z-index: 1; flex: 1; padding: 24px 20px 6px; }
+
+.qwrap { display: flex; justify-content: flex-end; }
+.q {
+  width: 82%; border-radius: 15px;
+  background: var(--p);
+  border: 0.5px solid var(--hair);
+  box-shadow: 0 1px 2px rgba(24, 36, 28, 0.04), 0 6px 16px -10px rgba(24, 36, 28, 0.16);
+  padding: 9px 9px 11px;
+}
+.shot {
+  height: 108px; border-radius: 11px;
+  background: var(--muted);
+  border: 0.5px solid var(--hair);
+  display: grid; place-items: center;
+  margin-bottom: 9px; overflow: hidden;
+}
+.q p { font-size: 13px; line-height: 1.62; color: var(--ink); padding: 0 4px; letter-spacing: -0.005em; }
+
+.a { display: grid; grid-template-columns: 26px 1fr; gap: 12px; margin-top: 26px; }
+.orb {
+  width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: linear-gradient(145deg, var(--grape), #6E7BFF);
+  box-shadow: 0 1px 3px rgba(110, 100, 255, 0.3), inset 0 0 0 0.5px rgba(255,255,255,0.28);
+}
+.abody { font-size: 13.5px; line-height: 1.82; color: var(--ink); padding-top: 2px; letter-spacing: -0.003em; }
+.abody p + p { margin-top: 9px; }
+.stepline { color: var(--ink2); font-size: 11.5px; letter-spacing: 0.02em; margin-bottom: 5px; }
+.chip {
+  display: inline-block;
+  font-family: "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 190, 51, 0.16);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 190, 51, 0.3);
+  color: var(--ink);
+}
+
+.dots { display: flex; gap: 5px; margin-top: 12px; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; }
+.dots i:nth-child(1) { background: var(--mint); }
+.dots i:nth-child(2) { background: var(--coral); }
+.dots i:nth-child(3) { background: var(--butter); }
+
+.foot { position: relative; z-index: 1; flex: none; padding: 10px 18px 18px; }
+.input {
+  display: flex; align-items: center; gap: 8px;
+  border-radius: 13px;
+  background: var(--p);
+  border: 0.5px solid var(--hair);
+  box-shadow: 0 1px 2px rgba(24, 36, 28, 0.04), 0 8px 22px -14px rgba(24, 36, 28, 0.22);
+  padding: 7px 7px 7px 12px;
+}
+.plus { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 8px; color: var(--ink2); }
+.input span { flex: 1; font-size: 12.5px; color: var(--ink2); letter-spacing: -0.004em; }
+.kbdhint { font-size: 10px; color: var(--ink2); opacity: 0.75; font-family: "SF Mono", Consolas, monospace; }
+.send { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  background: var(--mint);
+  box-shadow: 0 2px 6px rgba(22, 199, 154, 0.34), inset 0 0 0 0.5px rgba(255,255,255,0.3);
+}
+
+/* ============ 设置页 ============ */
+.setwrap { position: relative; z-index: 1; flex: 1; padding: 22px 20px 0; }
+.set-title { font-size: 21px; font-weight: 600; letter-spacing: -0.024em; color: var(--ink); margin-bottom: 18px; }
+.sgroup { margin-bottom: 16px; }
+.slabel { font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink2); margin: 0 0 7px 4px; }
+.scard {
+  border-radius: 13px;
+  background: var(--p);
+  border: 0.5px solid var(--hair);
+  box-shadow: 0 1px 2px rgba(24, 36, 28, 0.04), 0 8px 20px -14px rgba(24, 36, 28, 0.14);
+  overflow: hidden;
+}
+.row { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 13px; }
+.row + .row { border-top: 0.5px solid var(--hair); }
+.row .lb { font-size: 12.5px; color: var(--ink); letter-spacing: -0.004em; }
+.row .lb small { display: block; font-size: 10.5px; color: var(--ink2); margin-top: 1px; letter-spacing: 0; }
+.row .val { margin-left: auto; font-size: 12px; color: var(--ink2); }
+.row .val b { color: var(--ink); font-weight: 500; }
+
+.seg { margin-left: auto; display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--muted); }
+.seg span { font-size: 11px; padding: 4px 9px; border-radius: 7px; color: var(--ink2); white-space: nowrap; }
+.seg span.on { background: var(--p); color: var(--ink); font-weight: 500; box-shadow: 0 1px 2px rgba(20, 32, 26, 0.09); }
+.seg.dopa span.on { color: #0B5F49; background: rgba(22, 199, 154, 0.16); box-shadow: inset 0 0 0 0.5px rgba(22, 199, 154, 0.34); }
+
+.tog { margin-left: auto; width: 37px; height: 21px; border-radius: 11px; background: var(--mint); position: relative; flex: none;
+  box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.06); }
+.tog.off { background: var(--muted); }
+.tog b { position: absolute; top: 2px; right: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.18); }
+.tog.off b { right: auto; left: 2px; background: rgba(255,255,255,0.9); }
+
+.keys { margin-left: auto; display: flex; gap: 4px; }
+.keys kbd {
+  font-family: inherit; font-size: 10.5px; line-height: 1;
+  min-width: 24px; height: 20px; display: grid; place-items: center;
+  padding: 0 5px; border-radius: 5px;
+  background: var(--muted); color: var(--ink);
+  box-shadow: inset 0 0 0 0.5px var(--hair), 0 1px 0 rgba(24, 36, 28, 0.06);
+}
+.dotmark { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+
+/* ============ 规格区 ============ */
+.specs { margin-top: 60px; }
+.specs h2 { font-size: 20px; font-weight: 600; letter-spacing: -0.022em; margin-bottom: 8px; }
+.specs > p { font-size: 13px; color: #5D6961; line-height: 1.85; max-width: 720px; margin-bottom: 26px; }
+
+.pal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-bottom: 24px; }
+.pal {
+  background: #FFFFFF;
+  border-radius: 15px;
+  padding: 20px 22px;
+  box-shadow: 0 0 0 0.5px rgba(27,40,32,0.08), 0 2px 6px rgba(24,36,28,0.04), 0 16px 34px -22px rgba(24,36,28,0.16);
+}
+.pal h4 { font-size: 13px; font-weight: 600; margin-bottom: 3px; letter-spacing: -0.01em; }
+.pal .sub { font-size: 11px; color: #8A968C; margin-bottom: 16px; }
+.prow { display: flex; align-items: center; gap: 11px; padding: 7px 0; }
+.prow + .prow { border-top: 0.5px solid rgba(27,40,32,0.06); }
+.psw { width: 26px; height: 26px; border-radius: 7px; flex: none; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+.prow .pn { font-size: 12px; font-weight: 500; color: #1B2420; width: 44px; }
+.prow .ph { font-family: "SF Mono", Consolas, monospace; font-size: 10.5px; color: #8A968C; width: 66px; }
+.prow .pr { font-size: 11px; color: #5D6961; flex: 1; }
+.prow .pa { font-family: "SF Mono", Consolas, monospace; font-size: 10px; color: #A0AA9E; }
+
+.rule-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.rule {
+  background: #FFFFFF; border-radius: 13px; padding: 16px 17px;
+  box-shadow: 0 0 0 0.5px rgba(27,40,32,0.08), 0 2px 6px rgba(24,36,28,0.04);
+}
+.rule .num { font-family: "SF Mono", Consolas, monospace; font-size: 10px; letter-spacing: 0.1em; color: #A0AA9E; margin-bottom: 10px; }
+.rule h5 { font-size: 12px; font-weight: 600; margin-bottom: 7px; letter-spacing: -0.005em; }
+.rule p { font-size: 11px; line-height: 1.75; color: #5D6961; }
+.rule code { font-family: "SF Mono", Consolas, monospace; font-size: 10.5px; color: #1B2420; }
+
+@media (max-width: 1080px) {
+  body { padding: 36px 22px 64px; }
+  .pair, .pal-grid { grid-template-columns: 1fr; }
+  .rule-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+</style>
+</head>
+<body>
+<div class="doc">
+
+  <div class="head">
+    <h1>ScreenAI · 清新多巴胺</h1>
+    <p>方向定了:浅色「晴野」与深色「夜林」双主题,统一 macOS 质感标准。做法是把欢快的多巴胺色压到很小的面积,只用来标记五种语义(主操作、危险、提示、信息、AI),其余全部交给白、米、墨三色撑住秩序。真正的高级感来自材质:多层投影、0.5px 内描边、精准的字重与字距,而不是来自配色方案本身。</p>
+    <p>多巴胺的关键不是"用很多颜色",而是"底色足够干净,颜色出现的地方足够亮"。</p>
+  </div>
+
+  <div class="pair">
+
+    <div>
+      <div class="cap"><span class="k">浅色 · 晴野</span><h3>对话</h3></div>
+      <div class="win light">
+        <div class="ambient"></div>
+        <div class="bar">
+          <div class="appicon">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 4H6a2 2 0 0 0-2 2v3M15 4h3a2 2 0 0 1 2 2v3M9 20H6a2 2 0 0 1-2-2v-3M15 20h3a2 2 0 0 0 2-2v-3"/>
+            </svg>
+          </div>
+          <span class="brand">Screenshot AI</span>
+          <i class="hairline-v"></i>
+          <div class="viewtabs"><span class="on">问答</span><span>设置</span></div>
+          <div class="wctrl">
+            <i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 12h14"/></svg></i>
+            <i><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></i>
+            <i class="x"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 6l12 12M18 6L6 18"/></svg></i>
+          </div>
+        </div>
+        <div class="toolbar">
+          <button class="on"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>新对话</button>
+          <button><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5l3 2"/></svg>历史对话</button>
+          <button class="sp"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.4"/><path d="M3 16.5l4.5-4 4 3.5 3-2.5 6 5.5"/></svg></button>
+        </div>
+        <div class="chat">
+          <div class="qwrap">
+            <div class="q">
+              <div class="shot">
+                <svg width="196" height="88" viewBox="0 0 196 88" fill="none">
+                  <g opacity=".12">
+                    <path d="M0 22h196M0 44h196M0 66h196" stroke="#74806F" stroke-width="0.6"/>
+                    <path d="M42 0v88M98 0v88M154 0v88" stroke="#74806F" stroke-width="0.6"/>
+                  </g>
+                  <path d="M16 8v72h172" stroke="#74806F" stroke-width="0.7" opacity=".45"/>
+                  <path d="M26 72C58 12 130 12 170 72" stroke="#16C79A" stroke-width="2.2" stroke-linecap="round"/>
+                  <path d="M98 20v52" stroke="#FF6B57" stroke-width="1" stroke-dasharray="3 3" opacity=".55"/>
+                  <circle cx="98" cy="20" r="3.4" fill="#FF6B57"/>
+                </svg>
+              </div>
+              <p>第三问的单调区间没看懂,能再讲一下吗?</p>
+            </div>
+          </div>
+          <div class="a">
+            <div class="orb">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M12 3l1.9 5.4L19 10.5l-5.1 2.1L12 18l-1.9-5.4L5 10.5l5.1-2.1z"/></svg>
+            </div>
+            <div class="abody">
+              <div class="stepline">思路</div>
+              <p>先求导判断符号,再按临界点把定义域切段。</p>
+              <p>令 <span class="chip">f′(x)=0</span> 得 x=2,分 (−∞,2) 与 (2,+∞) 两段列表即可。</p>
+            </div>
+          </div>
+          <div class="dots"><i></i><i></i><i></i></div>
+        </div>
+        <div class="foot">
+          <div class="input">
+            <div class="plus"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg></div>
+            <span>继续追问…</span>
+            <span class="kbdhint">/</span>
+            <div class="send"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="cap"><span class="k">浅色 · 晴野</span><h3>设置</h3></div>
+      <div class="win light">
+        <div class="ambient"></div>
+        <div class="bar">
+          <div class="appicon" style="background:linear-gradient(150deg,#FFBE33,#FF6B57);">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </div>
+          <span class="brand">设置</span>
+          <div class="wctrl">
+            <i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 12h14"/></svg></i>
+            <i><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></i>
+            <i class="x"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 6l12 12M18 6L6 18"/></svg></i>
+          </div>
+        </div>
+        <div class="setwrap">
+          <div class="set-title">外观与截图</div>
+
+          <div class="sgroup">
+            <div class="slabel">主题</div>
+            <div class="scard">
+              <div class="row">
+                <span class="lb">明暗<small>跟随系统时按 Windows 设置切换</small></span>
+                <div class="seg dopa"><span class="on">晴野</span><span>夜林</span><span>系统</span></div>
+              </div>
+              <div class="row">
+                <span class="lb">强调色<small>主操作与选中态</small></span>
+                <div class="seg" style="gap:6px;padding:4px;">
+                  <i class="dotmark" style="background:#16C79A;box-shadow:0 0 0 1.5px rgba(22,199,154,.3);"></i>
+                  <i class="dotmark" style="background:#FF6B57;"></i>
+                  <i class="dotmark" style="background:#FFBE33;"></i>
+                  <i class="dotmark" style="background:#3AA0FF;"></i>
+                  <i class="dotmark" style="background:#9B7BFF;"></i>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sgroup">
+            <div class="slabel">截图</div>
+            <div class="scard">
+              <div class="row">
+                <span class="lb">模式</span>
+                <div class="seg"><span class="on">框选提问</span><span>学习模式</span></div>
+              </div>
+              <div class="row">
+                <span class="lb">快捷键</span>
+                <div class="keys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>A</kbd></div>
+              </div>
+              <div class="row">
+                <span class="lb">划词翻译<small>网页与 PDF 选词后显示翻译</small></span>
+                <div class="tog"><b></b></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sgroup">
+            <div class="slabel">模型</div>
+            <div class="scard">
+              <div class="row">
+                <span class="lb">模型</span>
+                <span class="val"><b>gpt-5-mini</b></span>
+              </div>
+              <div class="row">
+                <span class="lb">接口地址</span>
+                <span class="val">api.openai.com/v1</span>
+              </div>
+              <div class="row">
+                <span class="lb">API Key</span>
+                <span class="val" style="display:flex;align-items:center;gap:6px;">
+                  <i class="dotmark" style="background:#16C79A;"></i><b>已配置</b>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sgroup">
+            <div class="slabel">系统</div>
+            <div class="scard">
+              <div class="row">
+                <span class="lb">开机启动</span>
+                <div class="tog off"><b></b></div>
+              </div>
+              <div class="row">
+                <span class="lb">关闭后保留在托盘</span>
+                <div class="tog"><b></b></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="pair">
+
+    <div>
+      <div class="cap"><span class="k">深色 · 夜林</span><h3>对话</h3></div>
+      <div class="win dark">
+        <div class="ambient"></div>
+        <div class="bar">
+          <div class="appicon">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 4H6a2 2 0 0 0-2 2v3M15 4h3a2 2 0 0 1 2 2v3M9 20H6a2 2 0 0 1-2-2v-3M15 20h3a2 2 0 0 0 2-2v-3"/>
+            </svg>
+          </div>
+          <span class="brand">Screenshot AI</span>
+          <i class="hairline-v"></i>
+          <div class="viewtabs"><span class="on">问答</span><span>设置</span></div>
+          <div class="wctrl">
+            <i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 12h14"/></svg></i>
+            <i><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></i>
+            <i class="x"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 6l12 12M18 6L6 18"/></svg></i>
+          </div>
+        </div>
+        <div class="toolbar">
+          <button class="on"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>新对话</button>
+          <button><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5l3 2"/></svg>历史对话</button>
+          <button class="sp"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.4"/><path d="M3 16.5l4.5-4 4 3.5 3-2.5 6 5.5"/></svg></button>
+        </div>
+        <div class="chat">
+          <div class="qwrap">
+            <div class="q">
+              <div class="shot">
+                <svg width="196" height="88" viewBox="0 0 196 88" fill="none">
+                  <g opacity=".16">
+                    <path d="M0 22h196M0 44h196M0 66h196" stroke="#98A49B" stroke-width="0.6"/>
+                    <path d="M42 0v88M98 0v88M154 0v88" stroke="#98A49B" stroke-width="0.6"/>
+                  </g>
+                  <path d="M16 8v72h172" stroke="#98A49B" stroke-width="0.7" opacity=".5"/>
+                  <path d="M26 72C58 12 130 12 170 72" stroke="#3FE0AE" stroke-width="2.2" stroke-linecap="round"/>
+                  <path d="M98 20v52" stroke="#FF8674" stroke-width="1" stroke-dasharray="3 3" opacity=".6"/>
+                  <circle cx="98" cy="20" r="3.4" fill="#FF8674"/>
+                </svg>
+              </div>
+              <p>第三问的单调区间没看懂,能再讲一下吗?</p>
+            </div>
+          </div>
+          <div class="a">
+            <div class="orb">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M12 3l1.9 5.4L19 10.5l-5.1 2.1L12 18l-1.9-5.4L5 10.5l5.1-2.1z"/></svg>
+            </div>
+            <div class="abody">
+              <div class="stepline">思路</div>
+              <p>先求导判断符号,再按临界点把定义域切段。</p>
+              <p>令 <span class="chip">f′(x)=0</span> 得 x=2,分 (−∞,2) 与 (2,+∞) 两段列表即可。</p>
+            </div>
+          </div>
+          <div class="dots"><i></i><i></i><i></i></div>
+        </div>
+        <div class="foot">
+          <div class="input">
+            <div class="plus"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg></div>
+            <span>继续追问…</span>
+            <span class="kbdhint">/</span>
+            <div class="send"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="cap"><span class="k">深色 · 夜林</span><h3>设置</h3></div>
+      <div class="win dark">
+        <div class="ambient"></div>
+        <div class="bar">
+          <div class="appicon" style="background:linear-gradient(150deg,#FFD05C,#FF8674);">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </div>
+          <span class="brand">设置</span>
+          <div class="wctrl">
+            <i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 12h14"/></svg></i>
+            <i><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg></i>
+            <i class="x"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 6l12 12M18 6L6 18"/></svg></i>
+          </div>
+        </div>
+        <div class="setwrap">
+          <div class="set-title">外观与截图</div>
+
+          <div class="sgroup">
+            <div class="slabel">主题</div>
+            <div class="scard">
+              <div class="row">
+                <span class="lb">明暗<small>跟随系统时按 Windows 设置切换</small></span>
+                <div class="seg dopa"><span>晴野</span><span class="on">夜林</span><span>系统</span></div>
+              </div>
+              <div class="row">
+                <span class="lb">强调色<small>主操作与选中态</small></span>
+                <div class="seg" style="gap:6px;padding:4px;">
+                  <i class="dotmark" style="background:#3FE0AE;box-shadow:0 0 0 1.5px rgba(63,224,174,.3);"></i>
+                  <i class="dotmark" style="background:#FF8674;"></i>
+                  <i class="dotmark" style="background:#FFD05C;"></i>
+                  <i class="dotmark" style="background:#68B8FF;"></i>
+                  <i class="dotmark" style="background:#B79BFF;"></i>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sgroup">
+            <div class="slabel">截图</div>
+            <div class="scard">
+              <div class="row">
+                <span class="lb">模式</span>
+                <div class="seg"><span class="on">框选提问</span><span>学习模式</span></div>
+              </div>
+              <div class="row">
+                <span class="lb">快捷键</span>
+                <div class="keys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>A</kbd></div>
+              </div>
+              <div class="row">
+                <span class="lb">划词翻译<small>网页与 PDF 选词后显示翻译</small></span>
+                <div class="tog"><b></b></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sgroup">
+            <div class="slabel">模型</div>
+            <div class="scard">
+              <div class="row">
+                <span class="lb">模型</span>
+                <span class="val"><b>gpt-5-mini</b></span>
+              </div>
+              <div class="row">
+                <span class="lb">接口地址</span>
+                <span class="val">api.openai.com/v1</span>
+              </div>
+              <div class="row">
+                <span class="lb">API Key</span>
+                <span class="val" style="display:flex;align-items:center;gap:6px;">
+                  <i class="dotmark" style="background:#3FE0AE;"></i><b>已配置</b>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sgroup">
+            <div class="slabel">系统</div>
+            <div class="scard">
+              <div class="row">
+                <span class="lb">开机启动</span>
+                <div class="tog off"><b></b></div>
+              </div>
+              <div class="row">
+                <span class="lb">关闭后保留在托盘</span>
+                <div class="tog"><b></b></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="specs">
+    <h2>多巴胺色板</h2>
+    <p>五个颜色各有唯一语义,不叠加使用。强调色总面积控制在 3% 以内——底色干净,颜色出现的地方才够亮。深色不是浅色的反相,而是把同一批色相提亮并降饱和,让它们在近黑底上不刺眼。</p>
+
+    <div class="pal-grid">
+      <div class="pal">
+        <h4>浅色 · 晴野</h4>
+        <div class="sub">底色承担 92%,墨色 5%,彩色 3%</div>
+        <div class="prow"><i class="psw" style="background:#FFFFFF"></i><span class="pn">纸白</span><span class="ph">#FFFFFF</span><span class="pr">窗口与卡片主表面</span><span class="pa">92%</span></div>
+        <div class="prow"><i class="psw" style="background:#F4F6F1"></i><span class="pn">米灰</span><span class="ph">#F4F6F1</span><span class="pr">工具条、输入框、分段轨道</span><span class="pa">·</span></div>
+        <div class="prow"><i class="psw" style="background:#1B2420"></i><span class="pn">墨绿</span><span class="ph">#1B2420</span><span class="pr">正文与图标,不用纯黑</span><span class="pa">5%</span></div>
+        <div class="prow"><i class="psw" style="background:#74806F"></i><span class="pn">苔灰</span><span class="ph">#74806F</span><span class="pr">次级文字与占位</span><span class="pa">·</span></div>
+        <div class="prow"><i class="psw" style="background:#16C79A"></i><span class="pn">薄荷</span><span class="ph">#16C79A</span><span class="pr">主操作、开启态、主色数据</span><span class="pa">1.4%</span></div>
+        <div class="prow"><i class="psw" style="background:#FF6B57"></i><span class="pn">珊瑚</span><span class="ph">#FF6B57</span><span class="pr">危险、删除、错误</span><span class="pa">0.6%</span></div>
+        <div class="prow"><i class="psw" style="background:#FFBE33"></i><span class="pn">蜜糖</span><span class="ph">#FFBE33</span><span class="pr">提示、公式高亮、待处理</span><span class="pa">0.6%</span></div>
+        <div class="prow"><i class="psw" style="background:#3AA0FF"></i><span class="pn">晴空</span><span class="ph">#3AA0FF</span><span class="pr">链接、信息、进度</span><span class="pa">0.3%</span></div>
+        <div class="prow"><i class="psw" style="background:#9B7BFF"></i><span class="pn">葡萄</span><span class="ph">#9B7BFF</span><span class="pr">AI 身份标识,仅用于 orb</span><span class="pa">0.1%</span></div>
+      </div>
+
+      <div class="pal">
+        <h4>深色 · 夜林</h4>
+        <div class="sub">近黑带绿调,不是灰,也不是纯黑</div>
+        <div class="prow"><i class="psw" style="background:#131916"></i><span class="pn">夜色</span><span class="ph">#131916</span><span class="pr">窗口主表面</span><span class="pa">92%</span></div>
+        <div class="prow"><i class="psw" style="background:#1C241F"></i><span class="pn">林雾</span><span class="ph">#1C241F</span><span class="pr">工具条、输入框、分段轨道</span><span class="pa">·</span></div>
+        <div class="prow"><i class="psw" style="background:#EFF3ED"></i><span class="pn">月白</span><span class="ph">#EFF3ED</span><span class="pr">正文,偏暖不刺眼</span><span class="pa">5%</span></div>
+        <div class="prow"><i class="psw" style="background:#98A49B"></i><span class="pn">雾灰</span><span class="ph">#98A49B</span><span class="pr">次级文字与占位</span><span class="pa">·</span></div>
+        <div class="prow"><i class="psw" style="background:#3FE0AE"></i><span class="pn">薄荷</span><span class="ph">#3FE0AE</span><span class="pr">主操作、开启态(提亮降饱和)</span><span class="pa">1.4%</span></div>
+        <div class="prow"><i class="psw" style="background:#FF8674"></i><span class="pn">珊瑚</span><span class="ph">#FF8674</span><span class="pr">危险、删除、错误</span><span class="pa">0.6%</span></div>
+        <div class="prow"><i class="psw" style="background:#FFD05C"></i><span class="pn">蜜糖</span><span class="ph">#FFD05C</span><span class="pr">提示、公式高亮</span><span class="pa">0.6%</span></div>
+        <div class="prow"><i class="psw" style="background:#68B8FF"></i><span class="pn">晴空</span><span class="ph">#68B8FF</span><span class="pr">链接、信息、进度</span><span class="pa">0.3%</span></div>
+        <div class="prow"><i class="psw" style="background:#B79BFF"></i><span class="pn">葡萄</span><span class="ph">#B79BFF</span><span class="pr">AI 身份标识</span><span class="pa">0.1%</span></div>
+      </div>
+    </div>
+
+    <h2 style="margin-top:36px;">质感规则</h2>
+    <p>五条硬规则。这五条决定它像 macOS 还是像网页:与配色无关,只与精度有关。</p>
+
+    <div class="rule-grid">
+      <div class="rule">
+        <div class="num">01 / 投影</div>
+        <h5>三层合成</h5>
+        <p>近距离 1px 硬边 + 中距 20px 柔光 + 远距 60px 弥散。单层阴影永远显廉价。</p>
+      </div>
+      <div class="rule">
+        <div class="num">02 / 描边</div>
+        <h5>0.5px 内环</h5>
+        <p>用 <code>rgba</code> 半透明描边而不是实色灰线。实色线是网页感的最大来源。</p>
+      </div>
+      <div class="rule">
+        <div class="num">03 / 圆角</div>
+        <h5>20 · 13 · 7</h5>
+        <p>窗口 20px,卡片 13px,控件 7px。三级固定,不出现第四个值。</p>
+      </div>
+      <div class="rule">
+        <div class="num">04 / 字重</div>
+        <h5>只用 400 / 500 / 600</h5>
+        <p>标题 600 收紧字距 −0.024em,正文 400,控件 500。绝不加粗到 700。</p>
+      </div>
+      <div class="rule">
+        <div class="num">05 / 呼吸</div>
+        <h5>8pt 栅格</h5>
+        <p>行高 42px、间距 8 的倍数。密度靠留白压,不靠塞内容。</p>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ScreenAI · 主题设计提案 v2</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: #E9E9EE;
+  color: #17171A;
+  padding: 56px 40px 80px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.head { max-width: 1040px; margin: 0 auto 48px; }
+.head h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.04em; margin-bottom: 10px; }
+.head p { font-size: 14px; color: #6E6E78; line-height: 1.75; max-width: 700px; }
+
+.block { max-width: 1040px; margin: 0 auto 56px; }
+.block-title { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+.block-title h2 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.block-title span { font-size: 12px; color: #8A8A94; }
+.dot { width: 8px; height: 8px; border-radius: 50%; }
+
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+
+.win {
+  height: 580px;
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  --bg: #FFFFFF;
+  --sub: #F8F8F9;
+  --hover: #F1F1F3;
+  --line: #ECECF0;
+  --tx: #17171A;
+  --tx2: #7A7A84;
+  --accent: #17171A;
+  --accent-fg: #FFFFFF;
+  --spark: #5B5BD6;
+  background: var(--bg);
+  box-shadow: 0 24px 64px rgba(20, 20, 40, 0.13), 0 3px 12px rgba(20, 20, 40, 0.05);
+  border: 1px solid var(--line);
+}
+.win.dark {
+  --bg: #151518;
+  --sub: #1C1C20;
+  --hover: #26262B;
+  --line: #2A2A30;
+  --tx: #F4F4F6;
+  --tx2: #93939C;
+  --accent: #F4F4F6;
+  --accent-fg: #151518;
+  --spark: #A6A6FF;
+  border-color: #2A2A30;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.4), 0 3px 12px rgba(0, 0, 0, 0.25);
+}
+
+.bar {
+  height: 52px; flex: none;
+  display: flex; align-items: center;
+  padding: 0 14px 0 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.brand { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; letter-spacing: -0.02em; color: var(--tx); }
+.brand svg { color: var(--spark); }
+.win-ctrl { margin-left: auto; display: flex; gap: 2px; }
+.win-ctrl i { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--tx2); font-style: normal; }
+
+.toolbar {
+  height: 44px; flex: none;
+  display: flex; align-items: center; gap: 4px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sub);
+}
+.toolbar button {
+  display: flex; align-items: center; gap: 7px;
+  height: 30px; padding: 0 11px;
+  border: 0; border-radius: 8px;
+  background: transparent;
+  color: var(--tx2);
+  font: inherit; font-size: 13px;
+}
+.toolbar button.on { background: var(--bg); color: var(--tx); font-weight: 500; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
+.toolbar .right { margin-left: auto; }
+
+.chat { flex: 1; padding: 26px 22px 8px; overflow: hidden; }
+.q-wrap { display: flex; justify-content: flex-end; }
+.q { width: 78%; background: var(--sub); border-radius: 16px 16px 5px 16px; padding: 12px 14px; }
+.shot {
+  height: 118px; border-radius: 10px;
+  background: var(--bg); border: 1px solid var(--line);
+  display: grid; place-items: center;
+  margin-bottom: 10px; overflow: hidden;
+  color: var(--tx2);
+}
+.q p { font-size: 14px; line-height: 1.6; color: var(--tx); }
+
+.a { display: flex; gap: 12px; margin-top: 30px; }
+.a-icon { width: 28px; height: 28px; flex: none; border-radius: 9px; background: var(--spark); display: grid; place-items: center; color: #FFFFFF; }
+.a-body { font-size: 14px; line-height: 1.85; color: var(--tx); padding-top: 2px; }
+.a-body p + p { margin-top: 8px; }
+.a-body em { font-style: italic; }
+
+.composer { flex: none; padding: 12px 20px 20px; }
+.input {
+  display: flex; align-items: flex-end; gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 10px 10px 15px;
+  background: var(--bg);
+  box-shadow: 0 2px 10px rgba(20, 20, 40, 0.03);
+}
+.input span { flex: 1; font-size: 14px; color: var(--tx2); padding: 6px 0; }
+.send { width: 34px; height: 34px; flex: none; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; }
+
+.set-body { flex: 1; padding: 24px 26px; overflow: hidden; }
+.set-body h3 { font-size: 19px; font-weight: 700; letter-spacing: -0.03em; margin-bottom: 20px; color: var(--tx); }
+.group { border: 1px solid var(--line); border-radius: 13px; padding: 13px 15px; margin-bottom: 10px; background: var(--bg); }
+.group h4 { font-size: 13px; font-weight: 600; margin-bottom: 11px; color: var(--tx); display: flex; align-items: center; gap: 8px; }
+.group h4 svg { color: var(--tx2); }
+.seg { display: flex; gap: 4px; background: var(--sub); padding: 3px; border-radius: 9px; }
+.seg span { flex: 1; text-align: center; font-size: 12px; padding: 7px 4px; border-radius: 7px; color: var(--tx2); }
+.seg span.on { background: var(--bg); color: var(--tx); font-weight: 500; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
+.field { display: flex; align-items: center; font-size: 13px; color: var(--tx2); padding: 4px 0; }
+.field b { margin-left: auto; font-weight: 500; color: var(--tx); }
+
+.caption { max-width: 1040px; margin: -32px auto 0; font-size: 12px; color: #8A8A94; line-height: 1.7; }
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1>ScreenAI 主题设计提案 v2</h1>
+  <p>把上一版的「设置面板感」彻底换掉。核心变化:纯中性色打底,不用灰绿;按钮改为墨黑实心(深色主题反转为白底黑字),这是现代产品最直接的质感来源;窗口与卡片用柔和多层阴影取代堆叠边框;字号与行距整体放大;全局唯一的彩色是靛蓝,只出现在品牌图标和 AI 标识上。</p>
+</div>
+
+<div class="block">
+  <div class="block-title">
+    <span class="dot" style="background:#5B5BD6"></span>
+    <h2>墨白</h2>
+    <span>浅色 · 纯白底 + 墨黑强调 + 靛蓝点缀</span>
+  </div>
+  <div class="grid">
+
+    <div class="win">
+      <div class="bar">
+        <div class="brand">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/>
+            <path d="M12 9.2l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z" fill="currentColor" stroke="none"/>
+          </svg>
+          <span>Screenshot AI</span>
+        </div>
+        <div class="win-ctrl">
+          <i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14"/></svg></i>
+          <i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></i>
+          <i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg></i>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button class="on"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>新对话</button>
+        <button><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>历史对话</button>
+        <button class="right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M3 17l5-5 4 4 3-3 6 6"/></svg></button>
+      </div>
+      <div class="chat">
+        <div class="q-wrap">
+          <div class="q">
+            <div class="shot">
+              <svg width="170" height="96" viewBox="0 0 170 96" fill="none">
+                <path d="M18 12V84H160" stroke="currentColor" stroke-width="1" opacity=".3"/>
+                <path d="M46 24 C70 78, 110 78, 136 24" stroke="var(--spark)" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="91" cy="64" r="3.5" fill="var(--spark)"/>
+              </svg>
+            </div>
+            <p>这道函数题怎么做?</p>
+          </div>
+        </div>
+        <div class="a">
+          <div class="a-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.2 6.3L20.5 10.5l-6.3 2.2L12 19l-2.2-6.3L3.5 10.5l6.3-2.2z"/></svg>
+          </div>
+          <div class="a-body">
+            <p>先看定义域,再判断单调性,最后求极值。</p>
+            <p>令 <em>f'(x) = 0</em>,得到临界点后列表讨论即可。</p>
+          </div>
+        </div>
+      </div>
+      <div class="composer">
+        <div class="input">
+          <span>继续提问...</span>
+          <div class="send"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="win">
+      <div class="bar">
+        <div class="brand">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          <span>设置</span>
+        </div>
+        <div class="win-ctrl">
+          <i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14"/></svg></i>
+          <i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></i>
+          <i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg></i>
+        </div>
+      </div>
+      <div class="set-body">
+        <h3>设置</h3>
+        <div class="group">
+          <h4><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>主题</h4>
+          <div class="seg"><span class="on">墨白</span><span>墨夜</span><span>跟随系统</span></div>
+        </div>
+        <div class="group">
+          <h4><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M3 17l5-5 4 4 3-3 6 6"/></svg>截图模式</h4>
+          <div class="seg"><span class="on">框选提问</span><span>学习模式</span></div>
+        </div>
+        <div class="group">
+          <h4><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3M17 6l2 2M14 9l2 2"/></svg>AI 模型</h4>
+          <div class="field">模型 <b>gpt-5-mini</b></div>
+          <div class="field">接口 <b>api.openai.com/v1</b></div>
+          <div class="field">密钥 <b>已配置</b></div>
+        </div>
+        <div class="group">
+          <h4><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>系统</h4>
+          <div class="field">开机启动 <b>关闭</b></div>
+          <div class="field">系统托盘 <b>开启</b></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="block">
+  <div class="block-title">
+    <span class="dot" style="background:#A6A6FF"></span>
+    <h2>墨夜</h2>
+    <span>深色 · 近黑底 + 白底按钮 + 柔紫点缀</span>
+  </div>
+  <div class="grid">
+
+    <div class="win dark">
+      <div class="bar">
+        <div class="brand">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/>
+            <path d="M12 9.2l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z" fill="currentColor" stroke="none"/>
+          </svg>
+          <span>Screenshot AI</span>
+        </div>
+        <div class="win-ctrl">
+          <i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14"/></svg></i>
+          <i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></i>
+          <i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg></i>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button class="on"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>新对话</button>
+        <button><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>历史对话</button>
+        <button class="right"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M3 17l5-5 4 4 3-3 6 6"/></svg></button>
+      </div>
+      <div class="chat">
+        <div class="q-wrap">
+          <div class="q">
+            <div class="shot">
+              <svg width="170" height="96" viewBox="0 0 170 96" fill="none">
+                <path d="M18 12V84H160" stroke="currentColor" stroke-width="1" opacity=".35"/>
+                <path d="M46 24 C70 78, 110 78, 136 24" stroke="var(--spark)" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="91" cy="64" r="3.5" fill="var(--spark)"/>
+              </svg>
+            </div>
+            <p>这道函数题怎么做?</p>
+          </div>
+        </div>
+        <div class="a">
+          <div class="a-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.2 6.3L20.5 10.5l-6.3 2.2L12 19l-2.2-6.3L3.5 10.5l6.3-2.2z"/></svg>
+          </div>
+          <div class="a-body">
+            <p>先看定义域,再判断单调性,最后求极值。</p>
+            <p>令 <em>f'(x) = 0</em>,得到临界点后列表讨论即可。</p>
+          </div>
+        </div>
+      </div>
+      <div class="composer">
+        <div class="input">
+          <span>继续提问...</span>
+          <div class="send"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="win dark">
+      <div class="bar">
+        <div class="brand">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          <span>设置</span>
+        </div>
+        <div class="win-ctrl">
+          <i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14"/></svg></i>
+          <i><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></i>
+          <i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg></i>
+        </div>
+      </div>
+      <div class="set-body">
+        <h3>设置</h3>
+        <div class="group">
+          <h4><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>主题</h4>
+          <div class="seg"><span>墨白</span><span class="on">墨夜</span><span>跟随系统</span></div>
+        </div>
+        <div class="group">
+          <h4><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M3 17l5-5 4 4 3-3 6 6"/></svg>截图模式</h4>
+          <div class="seg"><span class="on">框选提问</span><span>学习模式</span></div>
+        </div>
+        <div class="group">
+          <h4><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3M17 6l2 2M14 9l2 2"/></svg>AI 模型</h4>
+          <div class="field">模型 <b>gpt-5-mini</b></div>
+          <div class="field">接口 <b>api.openai.com/v1</b></div>
+          <div class="field">密钥 <b>已配置</b></div>
+        </div>
+        <div class="group">
+          <h4><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>系统</h4>
+          <div class="field">开机启动 <b>关闭</b></div>
+          <div class="field">系统托盘 <b>开启</b></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+</body>
+</html>
