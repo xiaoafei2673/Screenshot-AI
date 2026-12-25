@@ -1,5 +1,5 @@
 import OpenAI from 'openai'
-import type { Response, ResponseCreateParamsStreaming } from 'openai/resources/responses/responses'
+import type { Response, ResponseCreateParamsStreaming, ResponseInput } from 'openai/resources/responses/responses'
 import type { AnswerResult, Conversation, Language, QuestionInput, WebSource } from '../shared/contract.ts'
 import { defaultBaseUrl, normalizeWebUrl } from '../shared/contract.ts'
 
@@ -21,9 +21,8 @@ export function translationQuestion(language: Language): string {
   return `请将选中的原文翻译成${language}。`
 }
 
-export function makeRequest(model: string, conversation: Pick<Conversation, 'source' | 'turns'>,
-  question: QuestionInput, allowWebSearch = true, baseUrl = defaultBaseUrl): ResponseCreateParamsStreaming {
-  const input: NonNullable<ResponseCreateParamsStreaming['input']> = []
+export function conversationInput(conversation: Pick<Conversation, 'source' | 'turns'>, question: QuestionInput): ResponseInput {
+  const input: ResponseInput = []
   for (const [index, turn] of [...conversation.turns, { ...question, answer: '' }].entries()) {
     const content: Array<{ type: 'input_text'; text: string } | { type: 'input_image'; image_url: string; detail: 'high' }> = []
     if (index === 0 && conversation.source) content.push({ type: 'input_text', text: `选中的原文：\n${conversation.source}` })
@@ -31,6 +30,12 @@ export function makeRequest(model: string, conversation: Pick<Conversation, 'sou
     input.push({ role: 'user', content: content.length ? [...content, { type: 'input_text', text: turn.question }] : turn.question })
     if (turn.answer) input.push({ role: 'assistant', content: turn.answer })
   }
+  return input
+}
+
+export function makeRequest(model: string, conversation: Pick<Conversation, 'source' | 'turns'>,
+  question: QuestionInput, allowWebSearch = true, baseUrl = defaultBaseUrl): ResponseCreateParamsStreaming {
+  const input = conversationInput(conversation, question)
   const request = { model, instructions, input, stream: true, store: false } as const
   if (!allowWebSearch || question.language) return request
   const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full' }).format(new Date())

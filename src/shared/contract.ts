@@ -12,7 +12,7 @@ export type Rect = { x: number; y: number; width: number; height: number }
 export type Selection = { area: Rect; viewport: { width: number; height: number } }
 export type CaptureFrame = { id: number; preview: Uint8Array }
 // Keep the stored 'lilac' value so existing selections carry over to 夏日汽水.
-export const themes = ['glacier', 'mint', 'lilac', 'cloud'] as const
+export const themes = ['glacier', 'mint', 'lilac', 'cloud', 'spring2027'] as const
 export type Theme = typeof themes[number]
 export const defaultTheme: Theme = 'glacier'
 export type Settings = {
@@ -29,7 +29,10 @@ export type UpdateProgress = { percent: number } | { receivedBytes: number }
 export type ModeReply = ({ ok: true } & Pick<Settings, 'mode' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ShortcutReply = ({ ok: true } & Pick<Settings, 'shortcut' | 'shortcutActive'>) | Extract<Reply, { ok: false }>
 export type ModelSettingsReply = ({ ok: true } & Pick<Settings, 'model' | 'baseUrl' | 'hasApiKey'>) | Extract<Reply, { ok: false }>
-export type Screenshot = { id: string; image: string; width: number; height: number; auto?: boolean }
+export const imageBatchLimit = 32 * 1024 * 1024
+export const imageFormats = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+export type ChatImage = { image: string; width: number; height: number }
+export type Screenshot = ChatImage & { id: string; auto?: boolean }
 export type WebSource = { url: string; title: string }
 export type ProjectAction = { label: string; path: string; failed?: boolean; output?: string }
 export type QuestionInput = { question: string; images?: Screenshot[]; language?: Language }
@@ -64,6 +67,7 @@ export interface DesktopApi {
   openHistory(id: string): Promise<Reply>
   deleteHistory(id: string): Promise<Reply>
   captureInChat(): void
+  addImages(chatId: string, images: ChatImage[]): Promise<Reply>
   removeScreenshot(id: string): Promise<Reply>
   retryAnswer(): Promise<Reply>
   ask(question: string): Promise<Reply>
@@ -96,7 +100,8 @@ export const channels = {
   readChat: 'chat:read', newChat: 'chat:new', listHistory: 'chat:history', openHistory: 'chat:open-history',
   chooseProject: 'project:choose', returnToCapture: 'project:return-to-capture',
   deleteHistory: 'chat:delete-history',
-  captureInChat: 'chat:capture', removeScreenshot: 'chat:remove-image', retryAnswer: 'chat:retry', chatChanged: 'chat:changed',
+  captureInChat: 'chat:capture', addImages: 'chat:add-images', removeScreenshot: 'chat:remove-image',
+  retryAnswer: 'chat:retry', chatChanged: 'chat:changed',
   ask: 'chat:ask', translate: 'chat:translate', copyAnswer: 'chat:copy', openSource: 'chat:open-source', stop: 'chat:stop', answer: 'chat:answer',
   activateTranslation: 'selection:activate',
   openSettings: 'app:settings', showChat: 'app:chat', windowAction: 'window:action', windowMaximized: 'window:maximized',

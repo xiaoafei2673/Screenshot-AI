@@ -1,0 +1,41 @@
+<svg viewBox="0 0 464 207" preserveAspectRatio="none" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="peach" x1="0" y1="0" x2="1" y2=".7">
+      <stop stop-color="#fed491" stop-opacity=".54"/>
+      <stop offset=".5" stop-color="#f6be75" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#ffdb9d" stop-opacity=".6"/>
+    </linearGradient>
+    <linearGradient id="silk">
+      <stop stop-color="#e5562a"/>
+      <stop offset=".36" stop-color="#ffb060"/>
+      <stop offset=".55" stop-color="#ffd99b"/>
+      <stop offset=".8" stop-color="#ee7339"/>
+      <stop offset="1" stop-color="#d8311b"/>
+    </linearGradient>
+    <path id="star" d="M0 -6Q1.3 -.7 5 0Q1 1 0 6Q-1 1 -5 0Q-1 -1 0 -6" fill="#dda151"/>
+    <g id="cloud" stroke="#d59b46" stroke-width="1.1">
+      <path d="M-17 109C15 83 61 96 75 65C88 39 71 28 59 34C59 20 39 15 35 26C24 -1 -9 5 -11 24" fill="url(#peach)"/>
+      <path d="M-5 65C24 60 30 43 21 34C12 24 -3 34 4 42C9 49 18 41 13 37M-6 27C6 9 37 16 33 41C29 67 3 70 -5 72M72 37C63 37 52 52 52 57M61 51C57 65 32 73 2 83M-1 89C44 74 68 67 71 49M35 26C43 17 60 30 53 40C48 48 40 43 41 37C41 33 48 32 47 37"/>
+    </g>
+  </defs>
+  <g opacity=".45">
+    <use href="#cloud" transform="translate(-14 24) scale(.94)"/>
+    <use href="#cloud" transform="translate(487 5) scale(-1.14 1.14)"/>
+  </g>
+  <g opacity=".7">
+    <use href="#star" transform="translate(70 32) scale(.82)"/>
+    <use href="#star" transform="translate(117 82) scale(.55)"/>
+    <use href="#star" transform="translate(377 31)"/>
+    <use href="#star" transform="translate(392 19) scale(.48)"/>
+    <use href="#star" transform="translate(338 92) scale(.58)"/>
+  </g>
+  <path fill="url(#peach)" d="M0 94C81 58 101 168 223 153C356 135 350 52 464 88V207H0Z"/>
+  <g stroke="#dfac5e" stroke-width=".86" opacity=".6">
+    <path d="M-10 115Q38 68 137 136T339 123Q424 56 482 97"/>
+    <path d="M-8 93C119 66 98 224 330 131C410 99 425 62 464 62"/>
+    <path d="M-8 101C119 74 98 230 330 137C410 105 425 68 464 68"/>
+  </g>
+  <path fill="url(#silk)" opacity=".74" d="M0 125C60 153 93 218 227 215C326 213 419 195 464 142V199Q341 227 223 224C85 222 40 194 0 171Z"/>
+  <path opacity=".85" d="M-4 137C60 168 124 227 247 218S426 192 466 156" stroke="#fff6d4" stroke-width="1.7"/>
+  <path d="M0 166Q117 223 207 213M310 212Q416 197 470 175" stroke="#b82d13" opacity=".62" stroke-width="2"/>
+</svg>

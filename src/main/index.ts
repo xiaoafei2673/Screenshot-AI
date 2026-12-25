@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { lstatSync } from 'node:fs'
 import { dirname, join, parse } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { channels, languages, modes, normalizeWebUrl, studyQuestion, themes } from '../shared/contract'
-import type { ChatInfo, Conversation, Language, Mode, ModeReply, ModelSettingsReply, ModelSettingsUpdate, PendingTurn, QuestionInput, Rect, Reply, Screenshot, Selection, Settings, ShortcutReply, Theme, UpdateReply, WindowAction } from '../shared/contract'
+import { channels, imageBatchLimit, imageFormats, languages, modes, normalizeWebUrl, studyQuestion, themes } from '../shared/contract'
+import type { ChatImage, ChatInfo, Conversation, Language, Mode, ModeReply, ModelSettingsReply, ModelSettingsUpdate, PendingTurn, QuestionInput, Rect, Reply, Screenshot, Selection, Settings, ShortcutReply, Theme, UpdateReply, WindowAction } from '../shared/contract'
 import { pixelCrop, placeChat } from '../shared/geometry'
 import { isShortcut } from '../shared/shortcut'
 import { deleteConversation, listConversations, readConversation, saveConversation } from './history'
@@ -22,7 +22,7 @@ import type { AvailableUpdate } from './updates'
 type Overlay = { window: BrowserWindow; mounted: boolean }
 type Capture = {
   id: number; overlays: Map<Overlay, { display: Display; frame: NativeImage; ready: boolean }>;
-  restore: BrowserWindow[]; timeout?: NodeJS.Timeout;
+  target: ChatView; chatId: string; restore: BrowserWindow[]; timeout?: NodeJS.Timeout;
 }
 type Chat = Conversation & {
   queued: Screenshot[]; pending?: PendingTurn; request?: AbortController; autoTranslate?: boolean; storageError?: string;
@@ -198,11 +198,11 @@ function screenSources(displays: Display[]) {
   } })
 }
 
-async function beginCapture(): Promise<void> {
+async function beginCapture(target = captureView): Promise<void> {
   if (capture) return
   dismissSelectionHint()
   const restore = pauseOwnWindows()
-  const current: Capture = { id: ++captureId, overlays: new Map(), restore }
+  const current: Capture = { id: ++captureId, overlays: new Map(), target, chatId: target.chat.id, restore }
   capture = current
 
   try {
@@ -279,8 +279,9 @@ function finishSelection(sender: WebContents, id: number, selection: Selection):
   // Let the renderer acknowledge selection before hiding the overlay.
   setImmediate(() => {
     if (capture !== current) return
+    if (current.target.chat.id !== current.chatId) return endCapture(current, true)
     endCapture(current, false)
-    openScreenshot({ image, ...frame.getSize() }, placeChat(onScreen, display.workArea))
+    openScreenshot(current.target, { image, ...frame.getSize() }, placeChat(onScreen, display.workArea))
   })
   return { ok: true }
 }
@@ -293,6 +294,10 @@ function chatInfo(chat: Chat): ChatInfo {
 
 function publishChat(view: ChatView): void {
   view.window?.webContents.send(channels.chatChanged, chatInfo(view.chat))
+}
+
+function imageBytes({ image }: ChatImage): number {
+  return Buffer.byteLength(image.slice(image.indexOf(',') + 1), 'base64')
 }
 
 function switchChat(view: ChatView, next: Chat): void {
@@ -330,11 +335,11 @@ function openChat(view: ChatView, bounds?: Rect, move = false): void {
   })
 }
 
-function openScreenshot(image: Omit<Screenshot, 'id'>, bounds: Rect): void {
-  captureView.chat.queued.push({ id: randomUUID(), ...image })
-  openChat(captureView, bounds)
-  publishChat(captureView)
-  startAutomaticAnswer(captureView)
+function openScreenshot(view: ChatView, image: Omit<Screenshot, 'id'>, bounds: Rect): void {
+  view.chat.queued.push({ id: randomUUID(), ...image })
+  openChat(view, bounds)
+  publishChat(view)
+  startAutomaticAnswer(view)
 }
 
 async function studyScreen(): Promise<void> {
@@ -347,7 +352,7 @@ async function studyScreen(): Promise<void> {
     const frame = (sources.find(({ display_id }) => display_id === String(display.id)) ??
       (screen.getAllDisplays().length === 1 && sources.length === 1 ? sources[0] : undefined))?.thumbnail
     if (!frame || frame.isEmpty()) throw new Error('No selected display')
-    openScreenshot({ image: frame.toDataURL(), ...frame.getSize(), auto: true }, placeChat(display.bounds, display.workArea))
+    openScreenshot(captureView, { image: frame.toDataURL(), ...frame.getSize(), auto: true }, placeChat(display.bounds, display.workArea))
   } catch {
     for (const window of restore) { if (!window.isDestroyed()) window.show() }
     notify('无法获取当前显示器的截图，请重试。')
@@ -435,9 +440,10 @@ function openTranslation(text: string, point: Point): void {
   startAutomaticAnswer(translationView)
 }
 
-async function runShortcut(): Promise<void> {
+async function runShortcut(view = projectView.window?.isFocused() ? projectView : captureView): Promise<void> {
   if (capture || runningMode) return
-  if (saved.mode === 'normal') { await beginCapture(); return }
+  if (view === projectView) return beginCapture(view)
+  if (saved.mode === 'normal') return beginCapture()
   runningMode = true
   try {
     await studyScreen()
@@ -486,7 +492,7 @@ function startAnswer(view: ChatView, turn: QuestionInput, queued = view.chat.que
 
   void (async () => {
     try {
-      const result = session.project ? await runProjectAnswer({ apiKey, baseUrl, model }, session.project, session.turns, turn.question, signal,
+      const result = session.project ? await runProjectAnswer({ apiKey, baseUrl, model }, session.project, session.turns, turn, signal,
         (activity, action) => {
           pending.projectActivity = activity
           if (action) (pending.projectActions ??= []).push(action)
@@ -832,9 +838,28 @@ function registerIpc(): void {
     }
   })
   ipcMain.on(channels.captureInChat, ({ sender }) => {
-    if (!fromChat(sender) || runningMode) return
-    if (saved.mode === 'study') void runShortcut()
-    else void beginCapture()
+    const view = fromChat(sender)
+    if (view) void runShortcut(view)
+  })
+  ipcMain.handle(channels.addImages, ({ sender }, chatId: string, images: ChatImage[]): Reply => {
+    const view = fromChat(sender)
+    if (!view || view === translationView || view.chat.id !== chatId || !Array.isArray(images) || !images.length) return denied
+    const attachments: Screenshot[] = []
+    let size = view.chat.queued.reduce((sum, item) => sum + imageBytes(item), 0)
+    for (const item of images) {
+      if (typeof item?.image !== 'string' || !imageFormats.some((type) => item.image.startsWith(`data:${type};base64,`)) ||
+          !Number.isSafeInteger(item.width) || item.width <= 0 || !Number.isSafeInteger(item.height) || item.height <= 0) {
+        return { ok: false, message: '无法添加图片，请重新选择。' }
+      }
+      size += imageBytes(item)
+      if (size > imageBatchLimit) {
+        return { ok: false, message: '待发送的图片合计超过 32 MB，请移除部分图片后重试。' }
+      }
+      attachments.push({ id: randomUUID(), image: item.image, width: item.width, height: item.height })
+    }
+    view.chat.queued.push(...attachments)
+    publishChat(view)
+    return { ok: true }
   })
   ipcMain.handle(channels.removeScreenshot, ({ sender }, id: string): Reply => {
     const view = fromChat(sender)

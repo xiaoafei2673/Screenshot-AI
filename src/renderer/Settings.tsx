@@ -1,14 +1,15 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Eye, EyeOff, Keyboard, Monitor, Sparkle, Sunrise } from 'lucide-react'
 import type { Mode, Settings as SettingsState, Theme, UpdateProgress, UpdateReply } from '../shared/contract'
-import { defaultBaseUrl, defaultModel, defaultShortcut, modes } from '../shared/contract'
+import { defaultBaseUrl, defaultModel, defaultShortcut, modes, themes } from '../shared/contract'
 import { shortcutFromKey } from '../shared/shortcut'
 import { TitleBar } from './TitleBar'
+import { watchTheme } from './theme'
 
-const themeOptions: { value: Theme; label: string }[] = [
-  { value: 'glacier', label: '蓝莓奶油' }, { value: 'mint', label: '薄荷晨雾' }, { value: 'lilac', label: '夏日汽水' },
-  { value: 'cloud', label: '云雾白' },
-]
+const themeLabels: Record<Theme, string> = {
+  glacier: '蓝莓奶油', mint: '薄荷晨雾', lilac: '夏日汽水', cloud: '云雾白', spring2027: '福羊迎春',
+}
 const modeOptions: Record<Mode, { label: string; detail: string }> = {
   normal: { label: '截图提问', detail: '框选区域后手动提问' },
   study: { label: '学习模式', detail: '按快捷键截当前屏幕并自动提问' },
@@ -55,6 +56,15 @@ export function Settings() {
   const updateBytes = updateProgress && 'receivedBytes' in updateProgress ? updateProgress.receivedBytes : undefined
 
   useEffect(() => window.desktop.onUpdateProgress(setUpdateProgress), [])
+
+  useEffect(() => watchTheme('settings', (theme) => {
+    flushSync(() => setSettings((current) => current && { ...current, theme }))
+  }), [])
+
+  const theme = settings?.theme
+  useLayoutEffect(() => {
+    if (theme) document.documentElement.dataset.theme = theme
+  }, [theme])
 
   useEffect(() => {
     void window.desktop.readSettings().then((next) => {
@@ -189,8 +199,7 @@ export function Settings() {
     setThemeStatus(undefined)
     try {
       const reply = await window.desktop.setTheme(theme)
-      if (reply.ok) setSettings((current) => current && { ...current, theme })
-      else setThemeStatus({ text: reply.message, error: true })
+      if (!reply.ok) setThemeStatus({ text: reply.message, error: true })
     } catch { setThemeStatus({ text: '无法切换主题，请重试。', error: true }) }
   }
 
@@ -286,11 +295,11 @@ export function Settings() {
 
         <section className="settings-section" aria-labelledby="theme-title">
           <h2 id="theme-title"><Sunrise /> 主题</h2>
-          <div className="setting-row">
+          <div className="setting-row appearance-row">
             <span id="appearance-label">界面外观</span>
             <div className="theme-control" role="group" aria-labelledby="appearance-label">
-              {themeOptions.map(({ value, label }) => <button type="button" aria-pressed={settings?.theme === value} key={value}
-                onClick={() => void changeTheme(value)} disabled={!settings}>{label}</button>)}
+              {themes.map((value) => <button type="button" aria-pressed={settings?.theme === value} key={value}
+                onClick={() => void changeTheme(value)} disabled={!settings}>{themeLabels[value]}</button>)}
             </div>
           </div>
           {themeStatus && <p className="setting-note problem" role="alert">{themeStatus.text}</p>}

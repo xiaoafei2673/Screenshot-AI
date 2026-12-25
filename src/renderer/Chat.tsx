@@ -1,14 +1,15 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import { ArrowLeft, Clock3, FolderOpen, ImagePlus, Pencil, Plus, RotateCcw, Scan, SendHorizontal, Sparkle, Square, X } from 'lucide-react'
+import { ArrowLeft, Clock3, FolderOpen, ImagePlus, Pencil, Plus, RotateCcw, Scan, ScanLine, SendHorizontal, Sparkle, Square, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
-import { defaultQuestion, languages, normalizeWebUrl } from '../shared/contract'
+import { defaultQuestion, imageFormats, languages, normalizeWebUrl } from '../shared/contract'
 import type { ChatInfo, Language, PendingTurn, ProjectAction, Reply, Screenshot, WebSource } from '../shared/contract'
 import { ChatHistory } from './ChatHistory'
+import { addImages } from './images'
 import { TitleBar } from './TitleBar'
 
 function Answer({ text, sources = [], searchUnavailable }: { text: string; sources?: WebSource[]; searchUnavailable?: boolean }) {
@@ -52,8 +53,8 @@ function Question({ text, images = [], preview, remove }: {
   return <div className={`question${images.length ? ' question-with-image' : ''}`}>
     {images.map((image, index) => <div className="question-attachment" key={image.id}>
       <button type="button" className="question-image" onClick={() => preview(image)} aria-label="查看截图"
-        title={`查看截图（${image.width} × ${image.height} 像素）`}>
-        <img src={image.image} alt="已选区域" width={image.width} height={image.height} />
+        title={`查看图片（${image.width} × ${image.height} 像素）`}>
+        <img src={image.image} alt={`第 ${index + 1} 张图片`} width={image.width} height={image.height} />
       </button>
       {remove && <button type="button" className="remove-attachment" onClick={() => remove(image.id)} aria-label={`移除第 ${index + 1} 张截图`}><X size={14} /></button>}
     </div>)}
@@ -161,10 +162,12 @@ export function Chat() {
       <button ref={historyButton} type="button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}><Clock3 size={18} /> 历史对话</button>
       <button type="button" disabled={!info || (!!info.project && info.pending?.running)} onClick={() => void chooseProject()}
         title="选择项目文件夹" aria-label="选择项目文件夹"><Plus size={18} /></button>
-      {info?.project ? <button type="button" className="chat-capture-button" onClick={() => window.desktop.returnToCapture()}
-        title="返回截图问答" aria-label="返回截图问答"><ArrowLeft size={19} /></button>
-        : <button type="button" className="chat-capture-button" disabled={!info} onClick={() => window.desktop.captureInChat()}
-          title="添加截图" aria-label="添加截图"><ImagePlus size={19} /></button>}
+      <button type="button" className="chat-capture-button" disabled={!info} onClick={() => {
+        setHistoryOpen(false)
+        window.desktop.captureInChat()
+      }} title={info?.project ? `框选截图到当前项目（${info.shortcut}）` : '添加截图'} aria-label="添加截图"><Scan size={19} /></button>
+      {info?.project && <button type="button" onClick={() => window.desktop.returnToCapture()}
+        title="返回截图问答" aria-label="返回截图问答"><ArrowLeft size={19} /></button>}
     </nav>
     {info?.project && <div className="project-directory" title={info.project}><FolderOpen size={16} aria-hidden="true" />
       <span>{info.project}</span></div>}
@@ -182,6 +185,10 @@ function ConversationPanel({ info, inactive, input }: { info: ChatInfo; inactive
   const [error, setError] = useState('')
   const [stopping, setStopping] = useState(false)
   const [previewImage, setPreviewImage] = useState<Screenshot>()
+  const [readingImages, setReadingImages] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const filePicker = useRef<HTMLInputElement>(null)
+  const imageQueue = useRef(Promise.resolve())
   const [copyStatus, setCopyStatus] = useState('')
   const conversation = useRef<HTMLDivElement>(null)
   const preview = useRef<HTMLDialogElement>(null)
@@ -218,15 +225,37 @@ function ConversationPanel({ info, inactive, input }: { info: ChatInfo; inactive
     return false
   }
 
+  function attach(files: File[]) {
+    if (!files.length || source || inactive || previewImage) return
+    setReadingImages(true)
+    const task = imageQueue.current.then(async () => { await action(() => addImages(info.id, files)) })
+    imageQueue.current = task
+    void task.then(() => { if (imageQueue.current === task) setReadingImages(false) })
+  }
+
+  const pasteImages = useEffectEvent((event: ClipboardEvent) => {
+    if (event.defaultPrevented || source || inactive || previewImage) return
+    const files = event.clipboardData?.files
+    if (!files?.length) return
+    event.preventDefault()
+    attach(Array.from(files))
+  })
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => pasteImages(event)
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
+
   function requireKey() {
     if (!hasApiKey) window.desktop.openSettings()
     return hasApiKey
   }
 
   async function send(question: string) {
-    if (!question.trim() || pending?.running || !requireKey()) return
+    if (readingImages || (!question.trim() && !queued.length) || pending?.running || !requireKey()) return
     follow.current = true
-    if (await action(() => window.desktop.ask(question))) setDraft((before) => before === question ? '' : before)
+    const prompt = question.trim() || defaultQuestion
+    if (await action(() => window.desktop.ask(prompt))) setDraft((before) => before === question ? '' : before)
   }
 
   function translate(target: Language) {
@@ -254,7 +283,22 @@ function ConversationPanel({ info, inactive, input }: { info: ChatInfo; inactive
     } catch { setCopyStatus('无法复制译文') }
   }
 
-  return <div className="conversation-panel" inert={inactive}>
+  return <div className={`conversation-panel${dragging ? ' dragging-images' : ''}`} inert={inactive}
+    onDragOver={(event) => {
+      if (!event.dataTransfer.types.includes('Files')) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = source || previewImage ? 'none' : 'copy'
+      setDragging(!source && !previewImage)
+    }}
+    onDragLeave={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+    }}
+    onDrop={(event) => {
+      setDragging(false)
+      if (!event.dataTransfer.files.length) return
+      event.preventDefault()
+      attach(Array.from(event.dataTransfer.files))
+    }}>
     <main ref={conversation} className={`conversation${isEmpty ? ' blank-conversation' : ''}`} aria-label={source ? '划词翻译' : '问答'} onScroll={(event) => {
       const element = event.currentTarget
       follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 56
@@ -273,10 +317,10 @@ function ConversationPanel({ info, inactive, input }: { info: ChatInfo; inactive
         </> : <button type="button" className="secondary-button" onClick={() => translate(language)}>翻译</button>}
       </section>}
       {isEmpty && project && <div className="new-chat-empty project-empty"><FolderOpen size={32} aria-hidden="true" />
-        <p>描述要检查或修改的代码，也可以让助手运行项目测试。</p></div>}
-      {isEmpty && !project && <div className="new-chat-empty">
+        <p>描述要检查或修改的代码，也可以粘贴或拖入参考图。</p></div>}
+      {isEmpty && !project && <div className="new-chat-empty capture-empty">
         <span className="empty-capture-icon" aria-hidden="true"><Scan size={70} /><ImagePlus size={35} /></span>
-        <button type="button" className="primary-button" onClick={() => window.desktop.captureInChat()}>截图提问</button>
+        <button type="button" className="primary-button" onClick={() => window.desktop.captureInChat()}><ScanLine size={21} aria-hidden="true" />截图提问</button>
         <span>{info.shortcut.split('+').join(' + ')}</span>
       </div>}
       {turns.filter((turn) => !turn.language).map((turn, index) => <article className="turn" key={index}>
@@ -291,13 +335,21 @@ function ConversationPanel({ info, inactive, input }: { info: ChatInfo; inactive
       </article>}
       {!!queued.length && <div className="chat-empty">
         <Question images={queued} preview={setPreviewImage} remove={(id) => void action(() => window.desktop.removeScreenshot(id))} />
-        {!pending && !turns.length && <button type="button" className="secondary-button" onClick={() => void send(defaultQuestion)}><Sparkle size={15} /> 解释这张图</button>}
+        {!pending && !turns.length && <button type="button" className="secondary-button" disabled={readingImages} onClick={() => void send(defaultQuestion)}><Sparkle size={15} /> 解释这张图</button>}
       </div>}
     </main>
     <footer className="composer">
       <form className="input-box" onSubmit={(event) => { event.preventDefault(); void send(draft) }}>
+        {!source && <>
+          <input ref={filePicker} hidden type="file" multiple accept={imageFormats.join(',')} onChange={(event) => {
+            attach(Array.from(event.currentTarget.files ?? []))
+            event.currentTarget.value = ''
+          }} />
+          <button type="button" className="attach-image-button" aria-label="添加图片" title="选择图片，也可粘贴（Ctrl + V）或拖入图片"
+            onClick={() => filePicker.current?.click()}><ImagePlus size={19} /></button>
+        </>}
         <textarea ref={input} autoFocus={!inactive} aria-label="输入你的问题" aria-keyshortcuts="/" placeholder={source ? '追问词义、语法或用法…'
-          : turns.length ? '继续提问…' : '输入你的问题…'} rows={1} value={draft} maxLength={4000}
+          : queued.length ? '输入要求，留空则解释图片…' : turns.length ? '继续提问…' : '输入你的问题…'} rows={1} value={draft} maxLength={4000}
           onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault()
@@ -308,16 +360,16 @@ function ConversationPanel({ info, inactive, input }: { info: ChatInfo; inactive
         {pending?.running
           ? <button type="button" className="send-button" disabled={stopping} aria-label="停止生成" title="停止生成"
             onClick={() => { setStopping(true); window.desktop.stop() }}><Square size={14} fill="currentColor" /></button>
-          : <button type="submit" className="send-button" disabled={!draft.trim()} aria-label="发送问题" title="发送问题"><SendHorizontal size={19} /></button>}
+          : <button type="submit" className="send-button" disabled={readingImages || (!draft.trim() && !queued.length)} aria-label="发送问题" title="发送问题"><SendHorizontal size={19} /></button>}
       </form>
+      {readingImages && <p className="composer-note" role="status">正在读取图片…</p>}
       {error && <p className="problem composer-note" role="alert">{error}</p>}
       {info.storageError && <p className="problem composer-note" role="alert">{info.storageError}</p>}
       {!hasApiKey && <button className="text-button composer-note" type="button" onClick={() => window.desktop.openSettings()}>配置 API Key 后即可使用</button>}
-      {hasApiKey && !!queued.length && <p className="composer-note">发送时，截图和问题将交给已配置的模型服务。</p>}
     </footer>
     {previewImage && <dialog ref={preview} className="preview" onClose={() => setPreviewImage(undefined)}>
-      <div className="preview-header"><strong>截图预览 <small>{previewImage.width} × {previewImage.height} 像素</small></strong><button className="icon-button" type="button" aria-label="关闭预览" onClick={() => preview.current?.close()}><X size={18} /></button></div>
-      <div className="preview-image"><img src={previewImage.image} alt="所选区域原图" /></div>
+      <div className="preview-header"><strong>图片预览 <small>{previewImage.width} × {previewImage.height} 像素</small></strong><button className="icon-button" type="button" aria-label="关闭预览" onClick={() => preview.current?.close()}><X size={18} /></button></div>
+      <div className="preview-image"><img src={previewImage.image} alt="原图" /></div>
     </dialog>}
   </div>
 }

@@ -1,0 +1,176 @@
+:root[data-theme='spring2027'] {
+  --surface: #fffbf5;
+  --surface-muted: #fff5e7;
+  --chrome: #a90d0e;
+  --text: #492c23;
+  --muted: #82604f;
+  --line: #f0dfca;
+  --control-border: #e6c9a5;
+  --accent: #c92519;
+  --accent-hover: #aa1510;
+  --accent-text: #ad2116;
+  --accent-soft: #ffe9d5;
+  --selection: #fbd6b4;
+  --capture-accent: #ffd781;
+  --danger: #aa1320;
+  --shadow: #95551b1a;
+  --welcome: url('./assets/spring-2027-welcome.png');
+  --lacquer: linear-gradient(150deg, #e13a28, #bb130e);
+  --silk: radial-gradient(ellipse at 10% 0%, #ef4d2238, transparent 68%),
+    radial-gradient(ellipse at 80% 100%, #74000360, transparent 75%),
+    linear-gradient(115deg, #970608, #bf1412 51%, #960509);
+
+  ::selection { background: var(--selection); color: var(--text); }
+  .titlebar, .chat-toolbar {
+    color: #fff4d7;
+    background: var(--silk) left top / 100% 91px no-repeat, var(--chrome);
+    border-bottom-color: #ffdd982b;
+  }
+  .chat-toolbar {
+    background: linear-gradient(#61030315, #61030315), var(--silk) left bottom / 100% 91px no-repeat, var(--chrome);
+    border-bottom-color: #ffdb8740;
+  }
+  .title-brand { color: #fff8e5; }
+  .brand-icon, .chat-toolbar button svg, .chat-toolbar button:first-child svg { color: #ffda8b; }
+  .brand-icon svg:last-child { background: transparent; }
+  .title-view-switch, .chat-toolbar .chat-capture-button { color: #ffeac0; }
+  .chat-toolbar-divider { background: #fac4745e; }
+  .titlebar button:hover, .chat-toolbar button:is(:hover, [aria-expanded='true']) {
+    color: white; background: #fff2be25;
+  }
+  .title-actions .close-window:hover { background: #80080c; }
+  :is(.titlebar, .chat-toolbar) button:focus-visible { outline-color: #ffeac0; }
+
+  .primary-button, .send-button {
+    background: var(--lacquer); color: #fff6db; box-shadow: inset 0 1px 1px #f8794980;
+  }
+  .primary-button:hover:not(:disabled), .send-button:hover:not(:disabled) { filter: brightness(1.08); }
+  .send-button:disabled { opacity: .85; }
+  .input-box {
+    background: linear-gradient(103deg, #fffffdf7, #fffcf6f7);
+    border-color: var(--control-border);
+    box-shadow: 0 4px 15px #95551b16, 0 1px 4px #ae6f2911, inset 0 1px white;
+  }
+  .input-box:focus-within { border-color: #dcae78; }
+  .composer-shortcut { color: #985934; }
+  .chat-view { background: linear-gradient(165deg, #fff5e7, #fffcf7 54%, #fffbf4); }
+  .chat-view::after {
+    content: ''; position: absolute; inset: auto 0 -30px; z-index: -1; pointer-events: none;
+    height: min(44.6vw, 28vh, 265px); opacity: .34;
+    background: url('./assets/spring-2027-clouds.svg') center bottom / 100% 100% no-repeat;
+  }
+  .question {
+    border-radius: 16px 16px 4px 16px;
+    color: #6a2e1b; background: linear-gradient(130deg, #ffe9d5, #ffe1cc);
+    box-shadow: inset 0 0 0 1px #f4d3bb90;
+  }
+  .question-with-image { padding: 10px 11px; }
+  .question-with-image p { margin: 7px 4px 0; }
+  .assistant-answer { grid-template-columns: 32px minmax(0, 1fr); margin-top: 21px; }
+  .assistant-icon {
+    width: 32px; height: 32px; border-radius: 50%; stroke: none;
+    background: var(--welcome) 80% 26% / 280% auto no-repeat;
+    box-shadow: 0 0 0 1px #f2c68f, 0 1px 4px #a2502512;
+  }
+  .markdown strong { color: var(--accent-text); }
+
+  /* Only the empty screenshot chat gets the greeting. Leave room for the real shortcut and composer. */
+  .chat-view:has(.capture-empty) {
+    background: radial-gradient(ellipse at 48% 40%, #fffbf5 38%, #fff3e1 96%);
+  }
+  .chat-view:has(.capture-empty)::after { bottom: 0; opacity: 1; }
+  .blank-conversation:has(.capture-empty) { container-type: size; display: block; padding: 0; }
+  .capture-empty { width: 100%; gap: 15px; padding-bottom: 12px; }
+  .empty-capture-icon {
+    display: flex; justify-content: center; width: 100%; padding: 0; margin: 0 0 19px;
+    border: none; border-radius: 0; box-shadow: none;
+    background: linear-gradient(#900608, #ae0c08 23%, #d83012 47%, #ffbc80 69%, #fff6e7 88%);
+    mask-image: linear-gradient(black 84%, transparent);
+  }
+  .empty-capture-icon::before {
+    content: ''; width: min(100%, 94cqh, 900px); aspect-ratio: 3 / 2;
+    background: linear-gradient(#90060884, transparent 11%), var(--welcome) center / cover;
+  }
+  .empty-capture-icon svg { display: none; }
+  .capture-empty .primary-button {
+    gap: 10px; height: 49px; padding-inline: 32px; border-radius: 13px; font-size: 17px; letter-spacing: 1px;
+    background: linear-gradient(172deg, #ed4930, #cf1a14 55%, #bb0c0e); border-color: #c82115;
+    box-shadow: inset 0 1px #ffd893bd, inset 0 -1px #99000530, 0 5px 13px #bc280e28;
+  }
+  .capture-empty .primary-button svg { display: block; stroke-width: 2.1; }
+  .capture-empty > span:last-child {
+    display: flex; align-items: center; gap: 11px; color: #8b5a42; font-weight: 500; letter-spacing: .18px;
+  }
+  .capture-empty > span:last-child::before, .capture-empty > span:last-child::after {
+    content: ''; width: 24px; height: 1px; background: linear-gradient(90deg, transparent, #dcac6a);
+  }
+  .capture-empty > span:last-child::after { transform: scaleX(-1); }
+  @container (aspect-ratio > 94/100) or (width > 900px) {
+    .empty-capture-icon::before { mask-image: linear-gradient(to right, transparent, black 7%, black 93%, transparent); }
+  }
+  @container (height < 375px) {
+    .empty-capture-icon { margin: 0; }
+    .empty-capture-icon::before { width: min(100%, 150cqh - 180px); }
+    .capture-empty { gap: 9px; }
+  }
+  @container (height < 245px) {
+    .empty-capture-icon { display: none; }
+    .capture-empty { min-height: 100%; align-content: center; padding-block: 5px; }
+  }
+
+  .settings-view {
+    --text: #49231b;
+    --muted: #855640;
+    --line: #eed0ad;
+    --accent: #cd170e;
+    --accent-text: #b3180d;
+    --control-border: #e5b67f;
+    --danger: #b2150c;
+    --lacquer: linear-gradient(174deg, #ef4826, #d31d10 50%, #b80c09);
+    --spring-top: url('./assets/spring-2027-plum.png');
+    --scene-height: var(--compact-art-height, clamp(132px, 100vw - 760px, min(40vh, 380px)));
+    color: var(--text);
+    background: #fff7ed;
+  }
+  /* Fit the knot and plum branch in the margins of the 744px form. Only stretch the plain sky. */
+  .settings-view::after {
+    --art-height: clamp(618px, min(100vh, (100vw - 744px) * 3), 980px);
+    content: ''; position: absolute; z-index: -2; pointer-events: none;
+    inset: max(0px, 60px - var(--art-height) * .075) 0 auto;
+    height: var(--art-height);
+    border: solid transparent; border-width: 0 calc(var(--art-height) * .371);
+    border-image: var(--spring-top) 0 30% fill stretch;
+    mask-image: linear-gradient(black 58%, transparent 78%);
+  }
+  @media (max-width: 949px) {
+    .settings-view::after {
+      top: 0; height: max(730px, 100vw); border: 0;
+      background: var(--spring-top) right top / auto 100% no-repeat;
+    }
+  }
+  /* The landscape is 3:1. Keep the two square ends intact and stretch only the ribbon between them. */
+  .settings-view::before {
+    content: ''; position: absolute; inset: auto -8px 0 0; z-index: -1; pointer-events: none;
+    height: var(--scene-height); border: solid transparent; border-width: 0 var(--scene-height);
+    border-image: url('./assets/spring-2027-landscape.png') 0 33.333333% fill stretch;
+    mask-image: linear-gradient(transparent, black 49%);
+  }
+  .settings-scroll { scrollbar-color: #dcb58a transparent; }
+  .settings-section {
+    background: linear-gradient(116deg, #fffbf1, #fffefa 66%, #fffaf2);
+    border-color: #efbc77; border-radius: 16px;
+    box-shadow: inset 0 0 0 1px #fffefc, 0 4px 11px #942a0710, 0 1px 2px #b9450910;
+  }
+  .settings-form h1 { color: #ffe5a4; text-shadow: 0 1px 3px #71060045; }
+  .settings-section h2 { color: #742214; }
+  .settings-section h2 svg { color: #cd2410; stroke-width: 1.95; }
+  .setting-row > input, .key-field input { background: #fffef9; border-color: #eac399; }
+  .theme-control { color: #742e1c; background: linear-gradient(130deg, #ffedcd, #fff5e4); border-color: #e6ae68; }
+  .theme-control button[aria-pressed='true'], .settings-view .primary-button {
+    color: #fff9de; background: var(--lacquer); box-shadow: inset 0 1px 1px #ffad6c90, 0 1px 3px #ae1c0d26;
+  }
+  .settings-view .text-button:not(.remove-key) { font-weight: 550; }
+  .key-combination kbd { color: #6b290e; background: #fff3dd; border-color: #e8bd89; }
+  .startup-toggle { background: #d8c5ae; box-shadow: inset 0 1px 2px #8e57251d; }
+  .startup-toggle[aria-checked='true'] { background: var(--accent); border-color: var(--accent); }
+}
